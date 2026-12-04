@@ -121,6 +121,11 @@ class Store extends ChangeNotifier {
   Phase phase = Phase.loading;
   String? error;
   Map<String, dynamic> me = {};
+  Map<String, dynamic> boot = {}; // nguyên gói /api/bootstrap (phòng ban, nhóm, phòng thoại, quyền…) cho các mục cần
+  Map<String, dynamic> features = {}; // công tắc nền tảng: attendance, money, jobs, plans
+  /// Mọi sự kiện WebSocket thô từ máy chủ, cho từng mục tự nghe (Lịch, Đơn từ, Kho file…).
+  final _events = StreamController<Map<String, dynamic>>.broadcast();
+  Stream<Map<String, dynamic>> get events => _events.stream;
   Map<String, dynamic> company = {};
   List<Map<String, dynamic>> companies = [];
   List<Map<String, dynamic>> departments = [];
@@ -205,6 +210,8 @@ class Store extends ChangeNotifier {
 
   Future<void> loadBootstrap() async {
     final b = await api.get('/api/bootstrap') as Map<String, dynamic>;
+    boot = b;
+    features = ((b['features'] ?? {}) as Map).cast<String, dynamic>();
     me = (b['me'] as Map).cast<String, dynamic>();
     company = (b['company'] as Map).cast<String, dynamic>();
     companies = (b['companies'] as List).cast<Map<String, dynamic>>();
@@ -440,6 +447,7 @@ class Store extends ChangeNotifier {
     } catch (_) {
       return;
     }
+    _events.add(m.cast<String, dynamic>());
     switch (m['type']) {
       case 'message':
         _addMessage(Message((m['message'] as Map).cast<String, dynamic>()));
@@ -536,6 +544,7 @@ class Store extends ChangeNotifier {
   void dispose() {
     _taskReload?.cancel();
     _closeWs();
+    _events.close();
     super.dispose();
   }
 }
