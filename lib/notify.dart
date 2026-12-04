@@ -19,7 +19,8 @@ class Notifier {
               iOS: DarwinInitializationSettings(),
               macOS: DarwinInitializationSettings(),
               linux: LinuxInitializationSettings(defaultActionName: 'Mở'),
-              windows: WindowsInitializationSettings(appName: 'NeoBusiness', appUserModelId: 'vn.neoworld.neobusiness', guid: '6f1c2b0e-3d4a-4c8e-9a51-2b7d0e9c4f11'),
+              // AUMID khác app Electron cũ (vn.neoworld.neobusiness): hai app không giành thông báo / nút thanh tác vụ
+              windows: WindowsInitializationSettings(appName: 'NeoBusiness', appUserModelId: 'vn.neoworld.neobusiness.app', guid: '6f1c2b0e-3d4a-4c8e-9a51-2b7d0e9c4f11'),
             ),
             onDidReceiveNotificationResponse: (r) {
               if (r.payload != null) onTap?.call(r.payload!);

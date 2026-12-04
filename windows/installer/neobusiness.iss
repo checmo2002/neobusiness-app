@@ -6,7 +6,7 @@
 #endif
 #define App "NeoBusiness"
 #define Exe "NeoBusinessApp.exe"
-#define Aumid "vn.neoworld.neobusiness"
+#define Aumid "vn.neoworld.neobusiness.app"
 
 [Setup]
 AppId={{5B7E2C41-9A3D-4F6B-8C1E-2D0F7A6B3E95}

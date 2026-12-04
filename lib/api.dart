@@ -4,7 +4,7 @@ import 'dart:io' show Platform;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-const appVersion = '0.1.0';
+String appVersion = '0.0.0'; // main() đặt từ pubspec (package_info_plus) trước khi chạy app
 
 /// Lỗi từ máy chủ, kèm câu báo tiếng Việt máy chủ trả về.
 class ApiError implements Exception {

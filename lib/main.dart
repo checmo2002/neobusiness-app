@@ -1,5 +1,6 @@
 import 'package:app_links/app_links.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
@@ -12,6 +13,7 @@ import 'ui/login.dart';
 import 'ui/personal.dart';
 import 'ui/requests.dart';
 import 'ui/voice.dart';
+import 'update.dart';
 import 'voice.dart';
 
 // ignore: unused_element
@@ -23,6 +25,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
   loadPrefs(prefs);
+  appVersion = (await PackageInfo.fromPlatform()).version; // User-Agent NeoBusinessApp/<phiên bản>
   final store = Store(Api(prefs));
   final voice = Voice(store);
   runApp(NeoApp(store, voice));
@@ -46,6 +49,7 @@ class NeoApp extends StatelessWidget {
       builder: (context, _) => MaterialApp(
         title: 'NeoBusiness',
         navigatorKey: navKey,
+        builder: (context, child) => UpdateBanner(child: child!),
         debugShowCheckedModeBanner: false,
       // lịch chọn ngày, giờ… bằng tiếng Việt
       locale: const Locale('vi'),
