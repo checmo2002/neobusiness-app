@@ -1,4 +1,4 @@
-package vn.beso.neobusiness
+package vn.beso.bexbusiness
 
 import android.app.Notification
 import android.app.NotificationChannel

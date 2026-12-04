@@ -4,7 +4,8 @@ project(neobusiness LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "NeoBusiness")
+# Khác tên NeoBusiness.exe của app Electron cũ: bộ cài cũ chạy "taskkill /IM NeoBusiness.exe" khi cập nhật / gỡ.
+set(BINARY_NAME "NeoBusinessApp")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.

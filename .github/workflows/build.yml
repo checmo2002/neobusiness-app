@@ -1,6 +1,11 @@
-# Dựng app cho Windows và Android mỗi lần đẩy mã; tải bản dựng ở mục Actions → Artifacts.
+# Dựng app Windows (bộ cài), Android (APK), macOS (zip) mỗi lần đẩy mã; tải ở Actions → Artifacts.
+# Đẩy tag v<phiên bản> (khớp dòng version: trong pubspec.yaml, ví dụ v1.0.1 hoặc v1.0.1-thu) thì tạo GitHub Release
+# kèm latest.json để app tự cập nhật (lib/update.dart). Tag có dấu "-" là pre-release: app không nhận.
+# Khoá ký Android: secrets ANDROID_KEYSTORE_B64 (base64 của tệp .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
 name: build
 on: [push, workflow_dispatch]
+permissions:
+  contents: read
 jobs:
   windows:
     runs-on: windows-latest
@@ -12,8 +17,17 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - run: flutter build windows --release
+      - name: Bộ cài (Inno Setup)
+        shell: pwsh
+        run: |
+          $v = (Select-String pubspec.yaml -Pattern '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value
+          $find = { Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 }
+          $iscc = & $find
+          if (-not $iscc) { choco install innosetup -y --no-progress | Out-Null; $iscc = & $find }
+          & $iscc.FullName "/DAppVer=$v" windows\installer\neobusiness.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
-        with: { name: NeoBusiness-windows, path: build/windows/x64/runner/Release }
+        with: { name: NeoBusiness-windows, path: build/installer/*.exe }
   android:
     runs-on: ubuntu-latest
     steps:
@@ -22,7 +36,58 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
+      - name: Khoá ký
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > android/app/upload.jks
+            printf 'storeFile=upload.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$KS_PASS" "$KEY_ALIAS" "$KEY_PASS" > android/key.properties
+          elif [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF" != *-* ]]; then
+            echo "::error::Thiếu secret ANDROID_KEYSTORE_B64: bản phát hành phải ký bằng khoá của app Android cũ"; exit 1
+          else
+            echo "::warning::Chưa có khoá ký: APK ký bằng khoá debug, không cài đè được app cũ"
+          fi
       - run: flutter pub get
       - run: flutter build apk --release
+      - run: mv build/app/outputs/flutter-apk/app-release.apk "NeoBusiness-$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml).apk"
       - uses: actions/upload-artifact@v4
-        with: { name: NeoBusiness-android, path: build/app/outputs/flutter-apk/app-release.apk }
+        with: { name: NeoBusiness-android, path: NeoBusiness-*.apk }
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - run: flutter pub get
+      - run: flutter build macos --release
+      # shortcut: chưa ký Developer ID / công chứng, máy Mac mở lần đầu phải vào Cài đặt → Quyền riêng tư → "Vẫn mở"; có tài khoản Apple Developer thì ký + notarize ở đây
+      - run: ditto -c -k --keepParent build/macos/Build/Products/Release/NeoBusiness.app "NeoBusiness-$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)-macos.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: NeoBusiness-macos, path: NeoBusiness-*-macos.zip }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, android, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Tạo GitHub Release + latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          v=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
+          [[ "$TAG" == "v$v" || "$TAG" == "v$v-"* ]] || { echo "::error::tag $TAG không khớp version: $v trong pubspec.yaml"; exit 1; }
+          git fetch -q origin "+refs/tags/$TAG:refs/tags/$TAG"
+          notes=$(git tag -l --format='%(contents)' "$TAG"); [ -n "$notes" ] || notes="NeoBusiness $v"
+          python3 tool/latest_json.py dist "$TAG" "$GITHUB_REPOSITORY" "$notes" > dist/latest.json
+          cat dist/latest.json
+          pre=; [[ "$TAG" == *-* ]] && pre=--prerelease
+          gh release create "$TAG" dist/* --title "NeoBusiness $v" --notes "$notes" $pre

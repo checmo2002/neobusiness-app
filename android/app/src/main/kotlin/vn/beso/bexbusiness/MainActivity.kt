@@ -1,4 +1,4 @@
-package vn.beso.neobusiness
+package vn.beso.bexbusiness
 
 import android.content.Intent
 import android.os.Build

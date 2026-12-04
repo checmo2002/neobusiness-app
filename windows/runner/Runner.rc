@@ -94,7 +94,7 @@ BEGIN
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "neobusiness" "\0"
             VALUE "LegalCopyright", "NEOWORLD" "\0"
-            VALUE "OriginalFilename", "NeoBusiness.exe" "\0"
+            VALUE "OriginalFilename", "NeoBusinessApp.exe" "\0"
             VALUE "ProductName", "NeoBusiness" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END

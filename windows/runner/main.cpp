@@ -3,10 +3,18 @@
 #include <windows.h>
 
 #include "flutter_window.h"
+// app_links: mở bằng link neobusiness://… khi app đang chạy thì chuyển link cho cửa sổ cũ, không mở cửa sổ thứ hai
+#if __has_include(<app_links/app_links_plugin_c_api.h>)
+#include <app_links/app_links_plugin_c_api.h>
+#define NEO_APP_LINKS 1
+#endif
 #include "utils.h"
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+#ifdef NEO_APP_LINKS
+  if (SendAppLinkToInstance()) return EXIT_SUCCESS;
+#endif
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {

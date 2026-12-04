@@ -32,5 +32,16 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>vn.beso.bexbusiness</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>neobusiness</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

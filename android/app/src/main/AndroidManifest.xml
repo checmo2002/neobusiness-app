@@ -37,6 +37,24 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- mở app bằng link: app_links (lib) nhận link, nên tắt deep link mặc định của Flutter -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="neobusiness"/>
+            </intent-filter>
+            <!-- App Links: máy chủ phải có /.well-known/assetlinks.json (vân tay khoá ký) thì Android mới mở thẳng app -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="bexbusiness.xyz"/>
+                <data android:pathPrefix="/join"/>
+                <data android:pathPrefix="/reset"/>
+                <data android:pathPrefix="/ql"/>
+            </intent-filter>
         </activity>
         <service
             android:name=".ScreenShareService"

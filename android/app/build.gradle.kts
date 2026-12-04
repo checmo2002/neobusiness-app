@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -5,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "vn.beso.neobusiness"
+    namespace = "vn.beso.bexbusiness"
     compileSdk = 37 // flutter_local_notifications và androidx.core mới cần SDK 37 để dựng
     ndkVersion = flutter.ndkVersion
 
@@ -16,8 +18,8 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "vn.beso.neobusiness"
+        // trùng app Android cũ (WebView) để cài đè lên; khoá ký cũng phải là khoá của app cũ
+        applicationId = "vn.beso.bexbusiness"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -30,11 +32,19 @@ android {
         versionName = flutter.versionName
     }
 
+    // Khoá ký: android/key.properties (CI tạo từ GitHub secrets ANDROID_*; không bao giờ đưa vào repo). Thiếu thì ký bằng khoá debug.
+    val key = Properties().apply { rootProject.file("key.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
+    signingConfigs {
+        if (!key.isEmpty) create("release") {
+            storeFile = file(key.getProperty("storeFile"))
+            storePassword = key.getProperty("storePassword")
+            keyAlias = key.getProperty("keyAlias")
+            keyPassword = key.getProperty("keyPassword")
+        }
+    }
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (key.isEmpty) "debug" else "release")
         }
     }
 }

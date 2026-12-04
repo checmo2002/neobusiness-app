@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=NeoBusiness
+Comment=App làm việc của NEOWORLD
+Exec=neobusiness %u
+Icon=neobusiness
+Terminal=false
+Categories=Office;Network;
+StartupWMClass=vn.beso.neobusiness
+MimeType=x-scheme-handler/neobusiness;
