@@ -10,6 +10,7 @@ jobs:
         with: { channel: stable }
       - run: flutter pub get
       - run: flutter analyze
+      - run: flutter test
       - run: flutter build windows --release
       - uses: actions/upload-artifact@v4
         with: { name: NeoBusiness-windows, path: build/windows/x64/runner/Release }

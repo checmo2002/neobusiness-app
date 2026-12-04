@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/io.dart';
 
 import 'api.dart';
+import 'notify.dart';
 
 class User {
   User(this.j);
@@ -15,6 +16,7 @@ class User {
   String? get color => j['color'] as String?;
   bool get bot => j['bot'] == true;
   int? get deptId => j['deptId'] as int?;
+  String get position => (j['position'] ?? '') as String;
 }
 
 class Channel {
@@ -29,27 +31,63 @@ class Channel {
   bool get isVoice => kind == 'voice';
 }
 
+/// Cuộc trò chuyện riêng 1-1.
+class DmThread {
+  DmThread(this.j);
+  final Map<String, dynamic> j;
+  int get id => j['id'] as int;
+  Map<String, dynamic> get other => (j['other'] as Map).cast<String, dynamic>();
+  int get otherId => other['id'] as int;
+  bool get canSend => j['canSend'] != false;
+  bool get bot => j['bot'] == true;
+}
+
 class Message {
   Message(this.j);
   final Map<String, dynamic> j;
   int get id => j['id'] as int;
   int get userId => j['userId'] as int;
-  int get channelId => j['channelId'] as int;
+  String get kind => j['channelId'] != null ? 'c' : 'd';
+
+  /// Khoá cuộc trò chuyện: `c:<id kênh>` hoặc `d:<id tin nhắn riêng>`.
+  String get conv => j['channelId'] != null ? 'c:${j['channelId']}' : 'd:${j['threadId']}';
   DateTime get at => DateTime.fromMillisecondsSinceEpoch(j['at'] as int);
   String get body => (j['body'] ?? '') as String;
   bool get deleted => j['deleted'] == true;
   bool get edited => j['edited'] != null;
+  bool get pinned => j['pinned'] == true;
   String? get sys => j['sys'] as String?;
+  List<int> get mentions => ((j['mentions'] ?? []) as List).cast<int>();
   List<Map<String, dynamic>> get files => ((j['files'] ?? []) as List).cast<Map<String, dynamic>>();
   Map<String, dynamic>? get reply => j['reply'] as Map<String, dynamic>?;
+
+  /// Cảm xúc: biểu tượng -> danh sách người thả.
+  Map<String, List<int>> get reactions {
+    final r = j['reactions'];
+    if (r is Map) return r.map((k, v) => MapEntry('$k', (v as List).cast<int>()));
+    if (r is List) return {for (final x in r) '${(x as Map)['emoji']}': ((x['users'] ?? x['userIds'] ?? []) as List).cast<int>()};
+    return {};
+  }
+}
+
+/// Tệp vừa chọn, chờ gửi kèm tin nhắn.
+class PendingFile {
+  PendingFile(this.name, this.bytes);
+  final String name;
+  final Uint8List bytes;
 }
 
 enum Phase { loading, signedOut, needOtp, noCompany, ready }
 
-/// Trạng thái app: phiên đăng nhập, công ty, kênh, tin nhắn, kết nối thời gian thực.
+const emojis = ['👍', '❤️', '😂', '😮', '😢', '🎉', '✅', '🙏']; // máy chủ chỉ nhận đúng các biểu tượng này
+
+/// Trạng thái app: phiên đăng nhập, công ty, kênh, tin nhắn riêng, tin nhắn, kết nối thời gian thực.
 class Store extends ChangeNotifier {
-  Store(this.api);
+  Store(this.api, {Notifier? notifier}) : notifier = notifier ?? Notifier() {
+    this.notifier.onTap = (key) => open(key);
+  }
   final Api api;
+  final Notifier notifier;
 
   Phase phase = Phase.loading;
   String? error;
@@ -58,23 +96,33 @@ class Store extends ChangeNotifier {
   List<Map<String, dynamic>> companies = [];
   List<Map<String, dynamic>> departments = [];
   List<Channel> channels = [];
+  List<DmThread> dms = [];
   final Map<int, User> users = {};
   Set<int> online = {};
-  final Map<int, List<Message>> messages = {};
-  final Map<int, int> unread = {};
-  int? channelId;
+  final Map<String, List<Message>> messages = {};
+  final Map<String, int> unread = {};
+  final Map<String, Map<int, DateTime>> typing = {};
+  String? conv; // cuộc trò chuyện đang mở
   bool live = false; // đang nối WebSocket
+  bool focused = true; // cửa sổ app đang được xem (để quyết định có báo thông báo không)
 
   IOWebSocketChannel? _ws;
   StreamSubscription? _wsSub;
   Timer? _retry;
+  Timer? _typingSweep;
   int _backoff = 1;
+  DateTime _lastTypingSent = DateTime(2000);
 
-  User userById(int id) => users[id] ?? User({'id': id, 'name': 'Người dùng cũ'});
-  Channel? get channel => channels.where((c) => c.id == channelId).firstOrNull;
+  User userById(int id) => users[id] ?? (dms.where((t) => t.otherId == id).map((t) => User(t.other)).firstOrNull ?? User({'id': id, 'name': 'Người dùng cũ'}));
   int get myId => (me['id'] ?? 0) as int;
 
+  static (String, int) parse(String key) => (key.substring(0, 1), int.parse(key.substring(2)));
+  Channel? channelOf(String? key) => key != null && key.startsWith('c:') ? channels.where((c) => c.id == parse(key).$2).firstOrNull : null;
+  DmThread? dmOf(String? key) => key != null && key.startsWith('d:') ? dms.where((t) => t.id == parse(key).$2).firstOrNull : null;
+  String titleOf(String key) => key.startsWith('c:') ? '#${channelOf(key)?.name ?? ''}' : (dmOf(key)?.other['name'] as String? ?? 'Tin nhắn riêng');
+
   Future<void> start() async {
+    await notifier.init();
     if (!api.hasSession) return _set(Phase.signedOut);
     await _afterLogin();
   }
@@ -98,7 +146,8 @@ class Store extends ChangeNotifier {
     _closeWs();
     messages.clear();
     unread.clear();
-    channelId = null;
+    dms = [];
+    conv = null;
     _set(Phase.signedOut);
   }
 
@@ -134,22 +183,39 @@ class Store extends ChangeNotifier {
       ..clear()
       ..addEntries((b['users'] as List).map((u) => MapEntry((u as Map)['id'] as int, User(u.cast<String, dynamic>()))));
     online = (b['online'] as List).cast<int>().toSet();
-    messages.clear();
-    channelId ??= channels.where((c) => !c.isVoice).firstOrNull?.id;
-    if (channelId != null && !channels.any((c) => c.id == channelId)) channelId = channels.where((c) => !c.isVoice).firstOrNull?.id;
+    messages.removeWhere((k, _) => k.startsWith('c:'));
+    final firstText = channels.where((c) => !c.isVoice).firstOrNull;
+    if (conv == null || (conv!.startsWith('c:') && channelOf(conv) == null)) conv = firstText == null ? null : 'c:${firstText.id}';
     phase = Phase.ready;
     notifyListeners();
-    await loadBadges();
-    if (channelId != null) await openChannel(channelId!);
+    await Future.wait([loadBadges(), loadDms()]);
+    if (conv != null) await open(conv!);
+  }
+
+  Future<void> loadDms() async {
+    try {
+      final r = await api.get('/api/dms') as Map;
+      dms = (r['threads'] as List).map((t) => DmThread((t as Map).cast<String, dynamic>())).toList();
+      for (final t in dms) {
+        final n = (t.j['unread'] ?? 0) as int;
+        if (n > 0 && conv != 'd:${t.id}') {
+          unread['d:${t.id}'] = n;
+        } else {
+          unread.remove('d:${t.id}');
+        }
+      }
+      notifyListeners();
+    } catch (_) {}
   }
 
   Future<void> loadBadges() async {
     try {
       final b = await api.get('/api/badges') as Map;
-      unread
-        ..clear()
-        ..addAll(((b['channels'] ?? {}) as Map).map((k, v) => MapEntry(int.parse('$k'), v as int)));
-      if (channelId != null) unread.remove(channelId);
+      unread.removeWhere((k, _) => k.startsWith('c:'));
+      ((b['channels'] ?? {}) as Map).forEach((k, v) {
+        if ((v as int) > 0) unread['c:$k'] = v;
+      });
+      if (conv != null) unread.remove(conv);
       notifyListeners();
     } catch (_) {}
   }
@@ -157,29 +223,44 @@ class Store extends ChangeNotifier {
   Future<void> switchCompany(int id) async {
     if (id == company['id']) return;
     await api.post('/api/switch', {'companyId': id});
-    channelId = null;
+    conv = null;
     _closeWs();
     await loadBootstrap();
     _connect();
   }
 
-  Future<void> openChannel(int id) async {
-    channelId = id;
-    unread.remove(id);
+  String _base(String key) {
+    final (k, id) = parse(key);
+    return k == 'c' ? '/api/channels/$id' : '/api/dms/$id';
+  }
+
+  Future<void> open(String key) async {
+    conv = key;
+    unread.remove(key);
     notifyListeners();
-    if (!messages.containsKey(id)) {
-      final r = await api.get('/api/channels/$id/messages') as Map;
-      messages[id] = (r['messages'] as List).map((m) => Message((m as Map).cast<String, dynamic>())).toList();
+    if (!messages.containsKey(key)) {
+      final r = await api.get('${_base(key)}/messages') as Map;
+      messages[key] = (r['messages'] as List).map((m) => Message((m as Map).cast<String, dynamic>())).toList();
       notifyListeners();
     }
-    _markRead(id);
+    _markRead(key);
+  }
+
+  /// Mở (hoặc tạo) cuộc trò chuyện riêng với một người.
+  Future<void> openDmWith(int userId) async {
+    final have = dms.where((t) => t.otherId == userId).firstOrNull;
+    if (have != null) return open('d:${have.id}');
+    final r = await api.post('/api/dms', {'userId': userId}) as Map;
+    final t = DmThread((r['thread'] as Map).cast<String, dynamic>());
+    dms = [t, ...dms.where((x) => x.id != t.id)];
+    await open('d:${t.id}');
   }
 
   /// Tải thêm tin cũ hơn khi cuộn lên. Trả về false khi đã hết.
-  Future<bool> loadOlder(int id) async {
-    final list = messages[id];
+  Future<bool> loadOlder(String key) async {
+    final list = messages[key];
     if (list == null || list.isEmpty) return false;
-    final r = await api.get('/api/channels/$id/messages?before=${list.first.id}') as Map;
+    final r = await api.get('${_base(key)}/messages?before=${list.first.id}') as Map;
     final older = (r['messages'] as List).map((m) => Message((m as Map).cast<String, dynamic>())).toList();
     if (older.isEmpty) return false;
     list.insertAll(0, older);
@@ -187,29 +268,78 @@ class Store extends ChangeNotifier {
     return true;
   }
 
-  void _markRead(int id) => api.post('/api/channels/$id/read').catchError((_) => null);
+  void _markRead(String key) {
+    final last = messages[key]?.lastOrNull;
+    api.post('${_base(key)}/read', {if (last != null) 'lastId': last.id}).catchError((_) => null);
+  }
 
-  Future<void> send(String body) async {
-    final id = channelId;
-    if (id == null || body.trim().isEmpty) return;
-    final r = await api.post('/api/channels/$id/messages', {'body': body});
+  /// Gửi tin: tải tệp lên trước (nếu có), rồi gửi tin kèm mã tệp, trả lời, người được nhắc.
+  Future<void> send(String body, {List<PendingFile> files = const [], int? replyTo}) async {
+    final key = conv;
+    if (key == null || (body.trim().isEmpty && files.isEmpty)) return;
+    final (k, id) = parse(key);
+    final ids = <String>[];
+    for (final f in files) {
+      final r = await api.upload('/api/files?scope=${k == 'c' ? 'ch' : 'dm'}:$id&name=${Uri.encodeQueryComponent(f.name)}', f.bytes) as Map;
+      ids.add((r['file'] as Map)['id'] as String);
+    }
+    final mentions = k == 'c' ? users.values.where((u) => u.id != myId && body.contains('@${u.name}')).map((u) => u.id).toList() : <int>[];
+    final r = await api.post('${_base(key)}/messages', {'body': body, if (ids.isNotEmpty) 'files': ids, 'replyTo': ?replyTo, if (mentions.isNotEmpty) 'mentions': mentions});
     _addMessage(Message(((r as Map)['message'] as Map).cast<String, dynamic>()));
   }
 
+  Future<void> edit(Message m, String body) async => _replace(await api.post('/api/msg/${m.kind}/${m.id}/edit', {'body': body}));
+  Future<void> delete(Message m) async => _replace(await api.post('/api/msg/${m.kind}/${m.id}/delete'));
+  Future<void> react(Message m, String emoji) async => _replace(await api.post('/api/msg/${m.kind}/${m.id}/react', {'emoji': emoji}));
+  Future<void> pin(Message m) async => _replace(await api.post('/api/msg/${m.kind}/${m.id}/pin'));
+
+  void _replace(dynamic r) {
+    final u = Message(((r as Map)['message'] as Map).cast<String, dynamic>());
+    final list = messages[u.conv];
+    final i = list?.indexWhere((x) => x.id == u.id) ?? -1;
+    if (i >= 0) {
+      list![i] = u;
+      notifyListeners();
+    }
+  }
+
+  /// Báo "đang nhập…", tối đa 3 giây một lần.
+  void sendTyping() {
+    final key = conv;
+    if (key == null || _ws == null || DateTime.now().difference(_lastTypingSent).inSeconds < 3) return;
+    _lastTypingSent = DateTime.now();
+    final (k, id) = parse(key);
+    _ws!.sink.add(jsonEncode(k == 'c' ? {'type': 'typing', 'channelId': id} : {'type': 'dm-typing', 'threadId': id}));
+  }
+
+  List<User> typingIn(String key) {
+    final now = DateTime.now();
+    return (typing[key] ?? {}).entries.where((e) => now.difference(e.value).inSeconds < 6).map((e) => userById(e.key)).toList();
+  }
+
   void _addMessage(Message m) {
-    final list = messages[m.channelId];
+    final key = m.conv;
+    final list = messages[key];
+    final isNew = list == null || !list.any((x) => x.id == m.id);
     if (list != null) {
       final i = list.indexWhere((x) => x.id == m.id);
       if (i >= 0) {
-        list[i] = m; // sửa / xoá / cảm xúc: thay bản cũ
+        list[i] = m;
       } else {
         list.add(m);
       }
     }
-    if (m.channelId == channelId) {
-      _markRead(m.channelId);
-    } else if (m.userId != myId && list?.any((x) => x.id == m.id) != true) {
-      unread[m.channelId] = (unread[m.channelId] ?? 0) + 1;
+    typing[key]?.remove(m.userId);
+    if (key == conv) {
+      _markRead(key);
+    } else if (m.userId != myId && isNew) {
+      unread[key] = (unread[key] ?? 0) + 1;
+    }
+    // Thông báo hệ thống: tin riêng hoặc có nhắc tên mình, khi không đang xem đúng cuộc trò chuyện đó.
+    if (m.userId != myId && isNew && m.sys == null && (key.startsWith('d:') || m.mentions.contains(myId)) && (!focused || key != conv)) {
+      final who = userById(m.userId).name;
+      final text = m.body.isNotEmpty ? m.body : '📎 Tệp đính kèm';
+      notifier.show(key.startsWith('d:') ? who : '$who trong ${titleOf(key)}', text, key);
     }
     notifyListeners();
   }
@@ -223,11 +353,16 @@ class Store extends ChangeNotifier {
       return _scheduleRetry();
     }
     _wsSub = _ws!.stream.listen(_onWs, onDone: _onWsClosed, onError: (_) => _onWsClosed());
-    _ws!.ready.then((_) {
-      live = true;
-      _backoff = 1;
-      notifyListeners();
-    }).catchError((_) => _onWsClosed());
+    _ws!.ready
+        .then((_) {
+          live = true;
+          _backoff = 1;
+          notifyListeners();
+        })
+        .catchError((_) => _onWsClosed());
+    _typingSweep = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (typing.values.any((m) => m.isNotEmpty)) notifyListeners();
+    });
   }
 
   void _onWsClosed() {
@@ -244,11 +379,11 @@ class Store extends ChangeNotifier {
       _backoff = (_backoff * 2).clamp(1, 30);
       if (phase != Phase.ready) return;
       try {
-        await loadBadges();
-        final open = channelId;
-        if (open != null) {
-          messages.remove(open); // nối lại: tải lại kênh đang mở để không sót tin
-          await openChannel(open);
+        await Future.wait([loadBadges(), loadDms()]);
+        final cur = conv;
+        if (cur != null) {
+          messages.remove(cur); // nối lại: tải lại cuộc trò chuyện đang mở để không sót tin
+          await open(cur);
         }
       } catch (_) {}
       _connect();
@@ -258,6 +393,8 @@ class Store extends ChangeNotifier {
   void _closeWs() {
     _retry?.cancel();
     _retry = null;
+    _typingSweep?.cancel();
+    _typingSweep = null;
     _wsSub?.cancel();
     _ws?.sink.close();
     _ws = null;
@@ -274,16 +411,18 @@ class Store extends ChangeNotifier {
     switch (m['type']) {
       case 'message':
         _addMessage(Message((m['message'] as Map).cast<String, dynamic>()));
+      case 'dm':
+        final t = DmThread((m['thread'] as Map).cast<String, dynamic>());
+        dms = [t, ...dms.where((x) => x.id != t.id)];
+        _addMessage(Message((m['message'] as Map).cast<String, dynamic>()));
       case 'message-update':
-        if (m['kind'] == 'c') {
-          final u = Message((m['message'] as Map).cast<String, dynamic>());
-          final list = messages[u.channelId];
-          final i = list?.indexWhere((x) => x.id == u.id) ?? -1;
-          if (i >= 0) {
-            list![i] = u;
-            notifyListeners();
-          }
-        }
+        _replace(m);
+      case 'typing':
+        (typing['c:${m['channelId']}'] ??= {})[m['userId'] as int] = DateTime.now();
+        notifyListeners();
+      case 'dm-typing':
+        (typing['d:${m['threadId']}'] ??= {})[m['userId'] as int] = DateTime.now();
+        notifyListeners();
       case 'presence':
         final uid = m['userId'] as int;
         if (m['online'] == true) {
@@ -297,15 +436,15 @@ class Store extends ChangeNotifier {
     }
   }
 
+  void _set(Phase p) {
+    phase = p;
+    notifyListeners();
+  }
+
   /// Giao diện sáng / tối / theo máy, lưu trên máy này.
   String get theme => api.theme;
   Future<void> toggleTheme(bool nowDark) async {
     await api.setTheme(nowDark ? 'light' : 'dark');
-    notifyListeners();
-  }
-
-  void _set(Phase p) {
-    phase = p;
     notifyListeners();
   }
 

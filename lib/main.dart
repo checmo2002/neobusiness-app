@@ -7,10 +7,15 @@ import 'theme.dart';
 import 'ui/home.dart';
 import 'ui/login.dart';
 
+// ignore: unused_element
+AppLifecycleListener? _life; // giữ tham chiếu để bộ nghe không bị thu hồi
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final store = Store(Api(await SharedPreferences.getInstance()));
   runApp(NeoApp(store));
+  // cửa sổ đang được xem thì không bật thông báo cho cuộc trò chuyện đang mở
+  _life = AppLifecycleListener(onStateChange: (st) => store.focused = st == AppLifecycleState.resumed);
   store.start();
 }
 
@@ -20,17 +25,24 @@ class NeoApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(listenable: store, builder: (context, _) => MaterialApp(
-      title: 'NeoBusiness',
-      debugShowCheckedModeBanner: false,
-      theme: buildTheme(Brightness.light),
-      darkTheme: buildTheme(Brightness.dark),
-      themeMode: switch (store.theme) { 'dark' => ThemeMode.dark, 'light' => ThemeMode.light, _ => ThemeMode.system },
-      home: switch (store.phase) {
-        Phase.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),
-        Phase.ready => HomeScreen(store),
-        _ => LoginScreen(store),
-      },
-    ));
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) => MaterialApp(
+        title: 'NeoBusiness',
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(Brightness.light),
+        darkTheme: buildTheme(Brightness.dark),
+        themeMode: switch (store.theme) {
+          'dark' => ThemeMode.dark,
+          'light' => ThemeMode.light,
+          _ => ThemeMode.system,
+        },
+        home: switch (store.phase) {
+          Phase.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),
+          Phase.ready => HomeScreen(store),
+          _ => LoginScreen(store),
+        },
+      ),
+    );
   }
 }

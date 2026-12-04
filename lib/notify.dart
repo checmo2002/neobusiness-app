@@ -1,0 +1,52 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+/// Thông báo hệ thống (Windows, macOS, Linux, Android, iPhone). Lỗi thì bỏ qua: thông báo không được làm hỏng app.
+class Notifier {
+  final _p = FlutterLocalNotificationsPlugin();
+  bool _ready = false;
+  int _id = 0;
+  void Function(String key)? onTap;
+
+  Future<void> init() async {
+    if (defaultTargetPlatform == TargetPlatform.linux) return; // Linux chỉ dùng để dựng thử; không phải nền tảng phát hành
+    try {
+      _ready =
+          await _p.initialize(
+            settings: const InitializationSettings(
+              android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+              iOS: DarwinInitializationSettings(),
+              macOS: DarwinInitializationSettings(),
+              linux: LinuxInitializationSettings(defaultActionName: 'Mở'),
+              windows: WindowsInitializationSettings(appName: 'NeoBusiness', appUserModelId: 'vn.neoworld.neobusiness', guid: '6f1c2b0e-3d4a-4c8e-9a51-2b7d0e9c4f11'),
+            ),
+            onDidReceiveNotificationResponse: (r) {
+              if (r.payload != null) onTap?.call(r.payload!);
+            },
+          ) ??
+          false;
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        await _p.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();
+      }
+    } catch (_) {
+      _ready = false;
+    }
+  }
+
+  Future<void> show(String title, String body, String key) async {
+    if (!_ready) return;
+    try {
+      await _p.show(
+        id: _id++ % 1000,
+        title: title,
+        body: body,
+        payload: key,
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails('chat', 'Tin nhắn', importance: Importance.high, priority: Priority.high),
+          iOS: DarwinNotificationDetails(),
+          macOS: DarwinNotificationDetails(),
+        ),
+      );
+    } catch (_) {}
+  }
+}

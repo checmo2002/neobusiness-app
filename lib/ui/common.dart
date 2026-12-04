@@ -31,14 +31,36 @@ class Avatar extends StatelessWidget {
     final dot = size * .3;
     return SizedBox.square(
       dimension: size,
-      child: Stack(children: [
-        face,
-        Positioned(right: -1, bottom: -1, child: Container(width: dot, height: dot, decoration: BoxDecoration(color: online! ? n.good : n.faint, shape: BoxShape.circle, border: Border.all(color: n.side, width: 2)))),
-      ]),
+      child: Stack(
+        children: [
+          face,
+          Positioned(
+            right: -1,
+            bottom: -1,
+            child: Container(
+              width: dot,
+              height: dot,
+              decoration: BoxDecoration(
+                color: online! ? n.good : n.faint,
+                shape: BoxShape.circle,
+                border: Border.all(color: n.side, width: 2),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _letters(String t, Color c) => ColoredBox(color: c, child: Center(child: Text(t, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: size * .38))));
+  Widget _letters(String t, Color c) => ColoredBox(
+    color: c,
+    child: Center(
+      child: Text(
+        t,
+        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: size * .38),
+      ),
+    ),
+  );
 
   static Color? _parseColor(String? s) {
     if (s == null || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(s)) return null;
@@ -51,10 +73,21 @@ class Wordmark extends StatelessWidget {
   const Wordmark({super.key, this.size = 22});
   final double size;
   @override
-  Widget build(BuildContext context) => Text.rich(TextSpan(children: [
-        TextSpan(text: 'Neo', style: TextStyle(fontWeight: FontWeight.w800, color: context.neo.acc)),
-        const TextSpan(text: 'Business', style: TextStyle(fontWeight: FontWeight.w500)),
-      ]), style: TextStyle(fontSize: size, letterSpacing: -.3));
+  Widget build(BuildContext context) => Text.rich(
+    TextSpan(
+      children: [
+        TextSpan(
+          text: 'Neo',
+          style: TextStyle(fontWeight: FontWeight.w800, color: context.neo.acc),
+        ),
+        const TextSpan(
+          text: 'Business',
+          style: TextStyle(fontWeight: FontWeight.w500),
+        ),
+      ],
+    ),
+    style: TextStyle(fontSize: size, letterSpacing: -.3),
+  );
 }
 
 String hhmm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
@@ -66,4 +99,16 @@ String dayLabel(DateTime t) {
   if (d == today) return 'Hôm nay';
   if (d == today.subtract(const Duration(days: 1))) return 'Hôm qua';
   return '${t.day}/${t.month}/${t.year}';
+}
+
+/// Bỏ dấu tiếng Việt, chữ thường: để tìm "huy" ra "Nguyễn Quốc Huy".
+String foldVi(String s) {
+  const a = 'àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ';
+  const b = 'aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd';
+  final buf = StringBuffer();
+  for (final ch in s.toLowerCase().split('')) {
+    final i = a.indexOf(ch);
+    buf.write(i < 0 ? ch : b[i]);
+  }
+  return buf.toString();
 }
