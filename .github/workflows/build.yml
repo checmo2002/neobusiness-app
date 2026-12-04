@@ -53,7 +53,8 @@ jobs:
           fi
       - run: flutter pub get
       - run: flutter build apk --release
-      - run: mv build/app/outputs/flutter-apk/app-release.apk "NeoBusiness-$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml).apk"
+      - run: |
+          mv build/app/outputs/flutter-apk/app-release.apk "NeoBusiness-$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml).apk"
       - uses: actions/upload-artifact@v4
         with: { name: NeoBusiness-android, path: NeoBusiness-*.apk }
   macos:
@@ -65,7 +66,8 @@ jobs:
       - run: flutter pub get
       - run: flutter build macos --release
       # shortcut: chưa ký Developer ID / công chứng, máy Mac mở lần đầu phải vào Cài đặt → Quyền riêng tư → "Vẫn mở"; có tài khoản Apple Developer thì ký + notarize ở đây
-      - run: ditto -c -k --keepParent build/macos/Build/Products/Release/NeoBusiness.app "NeoBusiness-$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)-macos.zip"
+      - run: |
+          ditto -c -k --keepParent build/macos/Build/Products/Release/NeoBusiness.app "NeoBusiness-$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)-macos.zip"
       - uses: actions/upload-artifact@v4
         with: { name: NeoBusiness-macos, path: NeoBusiness-*-macos.zip }
   release:
