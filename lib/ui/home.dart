@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'chat.dart';
+import 'drive.dart';
 import 'home_page.dart';
 import 'tasks.dart';
 import 'common.dart';
@@ -74,6 +75,8 @@ class HomeScreen extends StatelessWidget {
         return HomePage(store);
       case 'tasks':
         return TasksPage(store);
+      case 'drive':
+        return DrivePage(store);
       default:
         final sec = sections.firstWhere((x) => x.$1 == store.section, orElse: () => sections.first);
         return Center(
