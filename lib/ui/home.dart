@@ -4,6 +4,9 @@ import '../store.dart';
 import '../theme.dart';
 import 'chat.dart';
 import 'calendar.dart';
+import 'cash.dart';
+import 'contracts.dart';
+import 'dashboard.dart';
 import 'drive.dart';
 import 'home_page.dart';
 import 'jobs.dart';
@@ -106,6 +109,12 @@ class HomeScreen extends StatelessWidget {
         return PeoplePage(store);
       case 'jobs':
         return JobsPage(store);
+      case 'contracts':
+        return ContractsPage(store);
+      case 'cash':
+        return CashPage(store);
+      case 'dash':
+        return DashboardPage(store);
       default:
         final all = visibleSections(store);
         final sec = all.firstWhere((x) => x.$1 == store.section, orElse: () => all.first);
