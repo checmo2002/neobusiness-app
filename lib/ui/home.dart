@@ -6,6 +6,7 @@ import 'chat.dart';
 import 'calendar.dart';
 import 'drive.dart';
 import 'home_page.dart';
+import 'requests.dart';
 import 'tasks.dart';
 import 'common.dart';
 import 'profile.dart';
@@ -80,6 +81,8 @@ class HomeScreen extends StatelessWidget {
         return DrivePage(store);
       case 'calendar':
         return CalendarPage(store);
+      case 'requests':
+        return RequestsPage(store);
       default:
         final sec = sections.firstWhere((x) => x.$1 == store.section, orElse: () => sections.first);
         return Center(

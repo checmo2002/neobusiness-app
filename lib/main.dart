@@ -6,6 +6,7 @@ import 'store.dart';
 import 'theme.dart';
 import 'ui/home.dart';
 import 'ui/login.dart';
+import 'ui/requests.dart';
 
 // ignore: unused_element
 AppLifecycleListener? _life; // giữ tham chiếu để bộ nghe không bị thu hồi
@@ -16,6 +17,7 @@ Future<void> main() async {
   runApp(NeoApp(store));
   // cửa sổ đang được xem thì không bật thông báo cho cuộc trò chuyện đang mở
   _life = AppLifecycleListener(onStateChange: (st) => store.focused = st == AppLifecycleState.resumed);
+  watchRequests(store); // báo "đơn đã duyệt / bị từ chối" kể cả khi chưa mở mục Đơn từ
   store.start();
 }
 

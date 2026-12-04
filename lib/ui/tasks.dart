@@ -176,10 +176,10 @@ class TaskCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           onTap: onTap,
           child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border(left: BorderSide(color: p.$2, width: 3), top: BorderSide(color: selected ? n.acc : n.line), right: BorderSide(color: selected ? n.acc : n.line), bottom: BorderSide(color: selected ? n.acc : n.line)),
-            ),
+            // viền đều một màu (Flutter không cho bo góc với viền nhiều màu); vạch màu ưu tiên vẽ riêng bên trái
+            foregroundDecoration: BoxDecoration(border: Border(left: BorderSide(color: p.$2, width: 3))),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: selected ? n.acc : n.line)),
+            clipBehavior: Clip.antiAlias,
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(t.title, style: const TextStyle(fontWeight: FontWeight.w700, height: 1.3), maxLines: 3, overflow: TextOverflow.ellipsis),
