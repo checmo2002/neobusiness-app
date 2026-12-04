@@ -5,6 +5,7 @@ import '../theme.dart';
 import 'chat.dart';
 import 'tasks.dart';
 import 'common.dart';
+import 'profile.dart';
 
 /// Các mục của app (giống thanh bên trái của web).
 const sections = [
@@ -502,7 +503,7 @@ class MembersPane extends StatelessWidget {
               opacity: store.online.contains(u.id) ? 1 : .5,
               child: InkWell(
                 borderRadius: BorderRadius.circular(8),
-                onTap: u.id == store.myId || u.bot ? null : () => store.openDmWith(u.id),
+                onTap: () => showProfile(context, store, u.id),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 4),
                   child: Row(

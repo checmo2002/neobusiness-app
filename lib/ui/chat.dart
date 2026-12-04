@@ -11,6 +11,7 @@ import '../api.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'profile.dart';
 
 const _maxFile = 50 * 1048576; // máy chủ nhận tối đa 50 MB mỗi tệp
 
@@ -413,7 +414,133 @@ class _Header extends StatelessWidget {
             ] else
               const Spacer(),
           ],
+          _HeadActions(s, convKey),
         ],
+      ),
+    );
+  }
+}
+
+/// Nút ở đầu cuộc trò chuyện: tin đã ghim, tìm tin nhắn.
+class _HeadActions extends StatelessWidget {
+  const _HeadActions(this.s, this.convKey);
+  final Store s;
+  final String convKey;
+  @override
+  Widget build(BuildContext context) {
+    final n = context.neo;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      IconButton(tooltip: 'Tin đã ghim', onPressed: () => _pins(context), icon: Icon(Icons.push_pin_outlined, color: n.mut, size: 20)),
+      IconButton(tooltip: 'Tìm tin nhắn', onPressed: () => showDialog(context: context, builder: (_) => SearchDialog(s)), icon: Icon(Icons.search, color: n.mut, size: 20)),
+    ]);
+  }
+
+  Future<void> _pins(BuildContext context) async {
+    final (k, id) = Store.parse(convKey);
+    List<Message> list;
+    try {
+      final r = await s.api.get('/api/pins/$k/$id') as Map;
+      list = (r['messages'] as List).map((m) => Message((m as Map).cast<String, dynamic>())).toList();
+    } on ApiError catch (e) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      return;
+    }
+    if (!context.mounted) return;
+    showDialog(
+      context: context,
+      builder: (c) => _ResultDialog(s, 'Tin đã ghim · ${list.length}', list, empty: 'Chưa có tin nào được ghim.'),
+    );
+  }
+}
+
+/// Tìm tin nhắn trong các kênh mình xem được và tin nhắn riêng của mình (gõ không dấu cũng tìm được).
+class SearchDialog extends StatefulWidget {
+  const SearchDialog(this.s, {super.key});
+  final Store s;
+  @override
+  State<SearchDialog> createState() => _SearchDialogState();
+}
+
+class _SearchDialogState extends State<SearchDialog> {
+  List<Message>? _res;
+  bool _busy = false;
+  Future<void> _go(String q) async {
+    if (q.trim().isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final r = await widget.s.api.get('/api/search?q=${Uri.encodeQueryComponent(q)}') as Map;
+      _res = [...(r['channel'] as List), ...(r['dm'] as List)].map((m) => Message((m as Map).cast<String, dynamic>())).toList()..sort((a, b) => b.at.compareTo(a.at));
+    } catch (_) {
+      _res = [];
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => _ResultDialog(
+        widget.s,
+        'Tìm tin nhắn',
+        _res ?? const [],
+        empty: _res == null ? 'Gõ từ cần tìm rồi bấm Enter.' : 'Không tìm thấy tin nào.',
+        top: Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: TextField(autofocus: true, textInputAction: TextInputAction.search, onSubmitted: _go, decoration: InputDecoration(hintText: 'Tìm theo nội dung', prefixIcon: const Icon(Icons.search), suffixIcon: _busy ? const Padding(padding: EdgeInsets.all(12), child: SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))) : null)),
+        ),
+      );
+}
+
+class _ResultDialog extends StatelessWidget {
+  const _ResultDialog(this.s, this.title, this.list, {required this.empty, this.top});
+  final Store s;
+  final String title;
+  final List<Message> list;
+  final String empty;
+  final Widget? top;
+  @override
+  Widget build(BuildContext context) {
+    final n = context.neo;
+    return Dialog(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 620),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))), IconButton(tooltip: 'Đóng', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close))]),
+            const SizedBox(height: 8),
+            ?top,
+            if (list.isEmpty) Padding(padding: const EdgeInsets.all(24), child: Text(empty, textAlign: TextAlign.center, style: TextStyle(color: n.mut))),
+            Flexible(
+              child: ListView(shrinkWrap: true, children: [
+                for (final m in list)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () {
+                      Navigator.pop(context);
+                      s.go('chat');
+                      s.open(m.conv);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Avatar(s, s.userById(m.userId), size: 30),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text.rich(TextSpan(children: [
+                              TextSpan(text: s.userById(m.userId).name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                              TextSpan(text: '  ${s.titleOf(m.conv)} · ${dayLabel(m.at)} ${hhmm(m.at)}', style: TextStyle(color: n.faint, fontSize: 12)),
+                            ])),
+                            const SizedBox(height: 2),
+                            Text(m.body.isEmpty ? '📎 Tệp đính kèm' : m.body, maxLines: 3, overflow: TextOverflow.ellipsis),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                  ),
+              ]),
+            ),
+          ]),
+        ),
       ),
     );
   }
@@ -610,7 +737,7 @@ class _MessageTileState extends State<MessageTile> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(width: 40, child: widget.head ? Avatar(store, u, size: 36) : null),
+                  SizedBox(width: 40, child: widget.head ? GestureDetector(onTap: () => showProfile(context, store, u.id), child: MouseRegion(cursor: SystemMouseCursors.click, child: Avatar(store, u, size: 36))) : null),
                   const SizedBox(width: 12),
                   Expanded(child: body),
                 ],
