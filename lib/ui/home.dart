@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'chat.dart';
+import 'admin.dart';
 import 'calendar.dart';
+import 'company_settings.dart';
 import 'cash.dart';
 import 'contracts.dart';
 import 'dashboard.dart';
@@ -115,6 +117,10 @@ class HomeScreen extends StatelessWidget {
         return CashPage(store);
       case 'dash':
         return DashboardPage(store);
+      case 'admin':
+        return AdminPage(store);
+      case 'company':
+        return CompanySettingsPage(store);
       default:
         final all = visibleSections(store);
         final sec = all.firstWhere((x) => x.$1 == store.section, orElse: () => all.first);
@@ -246,10 +252,8 @@ class ChannelSidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final n = context.neo;
     final groups = <String, List<Channel>>{};
-    for (final ch in store.channels) {
-      final g = ch.teamId != null
-          ? 'Nhóm riêng tư'
-          : ch.deptId == null
+    for (final ch in store.channels.where((c) => c.teamId == null)) {
+      final g = ch.deptId == null
           ? 'Toàn công ty'
           : (store.departments.where((d) => d['id'] == ch.deptId).firstOrNull?['name'] as String? ?? 'Phòng ban');
       (groups[g] ??= []).add(ch);
@@ -277,6 +281,12 @@ class ChannelSidebar extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (store.me['isAdmin'] == true || store.departments.any((d) => d['canManage'] == true))
+                  IconButton(
+                    tooltip: 'Cài đặt công ty',
+                    onPressed: () => store.go('company'),
+                    icon: Icon(Icons.settings_outlined, color: n.mut, size: 20),
+                  ),
                 if (showCompanies && store.companies.length > 1)
                   PopupMenuButton<int>(
                     tooltip: 'Đổi công ty',
@@ -316,19 +326,9 @@ class ChannelSidebar extends StatelessWidget {
                   ),
                 for (final e in groups.entries) ...[
                   _SectionHead(e.key),
-                  for (final ch in e.value)
-                    ch.isVoice
-                        ? _ConvTile(
-                            store,
-                            null,
-                            onOpen: (_) =>
-                                ScaffoldMessenger.of(context)
-                                    .showSnackBar(const SnackBar(content: Text('Phòng thoại mới (LiveKit) có ở bước 2. Trong lúc chờ, vào phòng thoại bằng app cũ hoặc trang web.'))),
-                            leading: Icon(Icons.volume_up_outlined, size: 18, color: n.faint),
-                            label: ch.name,
-                          )
-                        : _ConvTile(store, 'c:${ch.id}', onOpen: onOpen, leading: null, label: ch.name),
+                  for (final ch in e.value) _chan(context, ch),
                 ],
+                ..._teams(context),
                 const SizedBox(height: 8),
               ],
             ),
@@ -337,6 +337,82 @@ class ChannelSidebar extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Widget _chan(BuildContext context, Channel ch) {
+    final n = context.neo;
+    return ch.isVoice
+        ? _ConvTile(
+            store,
+            null,
+            onOpen: (_) => ScaffoldMessenger.of(context)
+                .showSnackBar(const SnackBar(content: Text('Phòng thoại mới (LiveKit) có ở bước 2. Trong lúc chờ, vào phòng thoại bằng app cũ hoặc trang web.'))),
+            leading: Icon(Icons.volume_up_outlined, size: 18, color: n.faint),
+            label: ch.name,
+          )
+        : _ConvTile(store, 'c:${ch.id}', onOpen: onOpen, leading: null, label: ch.name);
+  }
+
+  /// Nhóm riêng tư, như teamsSection() của web: đầu mục có khiên (truy cập khẩn cấp) và +, mỗi nhóm một tiêu đề có bánh răng.
+  List<Widget> _teams(BuildContext context) {
+    final n = context.neo;
+    final ts = teamsOf(store);
+    return [
+      _SectionHead(
+        'Nhóm riêng tư',
+        action: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (canEmergencyOf(store))
+            IconButton(
+              tooltip: 'Tất cả nhóm trong công ty',
+              visualDensity: VisualDensity.compact,
+              iconSize: 18,
+              onPressed: () => showAllTeamsDialog(context, store),
+              icon: Icon(Icons.shield_outlined, color: n.mut),
+            ),
+          IconButton(
+            tooltip: 'Tạo nhóm riêng',
+            visualDensity: VisualDensity.compact,
+            iconSize: 18,
+            onPressed: () => showTeamDialog(context, store),
+            icon: Icon(Icons.add, color: n.mut),
+          ),
+        ]),
+      ),
+      if (ts.isEmpty)
+        InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => showTeamDialog(context, store),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
+            child: Row(children: [
+              Icon(Icons.lock_outline, size: 16, color: n.faint),
+              const SizedBox(width: 8),
+              Expanded(child: Text('Tạo nhóm cho dự án. Chỉ người được mời mới thấy, kể cả Ban lãnh đạo.', style: TextStyle(color: n.faint, fontSize: 13))),
+            ]),
+          ),
+        ),
+      for (final t in ts) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 6, 0, 0),
+          child: Row(children: [
+            Icon(Icons.groups_outlined, size: 16, color: n.mut),
+            const SizedBox(width: 6),
+            Expanded(child: Text(t['name'] as String? ?? '', overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
+            if (t['readOnly'] == true)
+              Tooltip(message: 'Bạn đang xem bằng truy cập khẩn cấp', child: Icon(Icons.visibility_outlined, size: 14, color: n.bad)),
+            IconButton(
+              tooltip: 'Cài đặt nhóm',
+              visualDensity: VisualDensity.compact,
+              iconSize: 16,
+              onPressed: () => showTeamDialog(context, store, teamId: t['id'] as int),
+              icon: Icon(Icons.settings_outlined, color: n.faint),
+            ),
+          ]),
+        ),
+        for (final ch in [...store.channels.where((c) => c.teamId == t['id'] && !c.isVoice), ...store.channels.where((c) => c.teamId == t['id'] && c.isVoice)])
+          _chan(context, ch),
+      ],
+    ];
   }
 
   Future<void> _newDm(BuildContext context) async {
