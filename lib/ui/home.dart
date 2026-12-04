@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'chat.dart';
+import 'home_page.dart';
 import 'tasks.dart';
 import 'common.dart';
 import 'profile.dart';
@@ -69,6 +70,8 @@ class HomeScreen extends StatelessWidget {
           Expanded(child: ChatPane(store)),
           if (maxWidth >= 1180) ...[VerticalDivider(width: 1, color: n.line), SizedBox(width: 240, child: MembersPane(store))],
         ]);
+      case 'home':
+        return HomePage(store);
       case 'tasks':
         return TasksPage(store);
       default:
