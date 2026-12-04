@@ -6,20 +6,37 @@ import 'chat.dart';
 import 'calendar.dart';
 import 'drive.dart';
 import 'home_page.dart';
+import 'jobs.dart';
+import 'people.dart';
 import 'requests.dart';
 import 'tasks.dart';
 import 'common.dart';
 import 'profile.dart';
 
-/// Các mục của app (giống thanh bên trái của web).
-const sections = [
-  ('home', 'Trang chủ', Icons.home_outlined),
-  ('chat', 'Chat', Icons.chat_bubble_outline),
-  ('tasks', 'Công việc', Icons.task_alt),
-  ('calendar', 'Lịch', Icons.calendar_month_outlined),
-  ('requests', 'Đơn từ', Icons.edit_note),
-  ('drive', 'Kho file', Icons.folder_outlined),
-];
+/// Các mục của app, theo đúng quy tắc hiện mục của web (renderRail / MORE_VIEWS).
+List<(String, String, IconData)> visibleSections(Store s) {
+  final me = s.me;
+  final f = s.features;
+  final admin = me['isAdmin'] == true;
+  final leadership = s.departments.any((d) => d['id'] == me['deptId'] && d['kind'] == 'leadership');
+  final canDash = admin || leadership;
+  return [
+    ('home', 'Trang chủ', Icons.home_outlined),
+    ('chat', 'Chat', Icons.chat_bubble_outline),
+    ('tasks', 'Công việc', Icons.task_alt),
+    ('calendar', 'Lịch', Icons.calendar_month_outlined),
+    ('requests', f['attendance'] == true ? 'Chấm công' : 'Đơn từ', f['attendance'] == true ? Icons.schedule : Icons.edit_note),
+    ('drive', 'Kho file', Icons.folder_outlined),
+    if (f['jobs'] == true) ('jobs', 'Tìm việc', Icons.work_outline),
+    if (me['canContracts'] == true) ('contracts', 'Hợp đồng', Icons.handshake_outlined),
+    if (me['isHr'] == true || admin) ('people', 'Nhân sự', Icons.groups_outlined),
+    if (canDash && f['money'] == true) ('cash', 'Thu chi', Icons.payments_outlined),
+    if (canDash) ('dash', 'Dashboard', Icons.insights_outlined),
+    if (admin) ('admin', 'Quản trị', Icons.admin_panel_settings_outlined),
+    if (admin && f['plans'] == true) ('plan', 'Gói', Icons.workspace_premium_outlined),
+    if (me['isPlatformAdmin'] == true) ('platform', 'Nền tảng', Icons.public),
+  ];
+}
 
 /// Khung chính. Máy tính / máy tính bảng: thanh mục | nội dung mục (chat thì thêm cột kênh + thành viên).
 /// Điện thoại (< 760px): thanh mục ở dưới; chat là danh sách kênh, chạm vào thì mở chat toàn màn hình.
@@ -30,6 +47,7 @@ class HomeScreen extends StatelessWidget {
   int _badge(String sec) => switch (sec) {
         'chat' => store.unread.values.fold(0, (a, b) => a + b),
         'tasks' || 'requests' || 'calendar' => store.badges[sec] ?? 0,
+        'people' => (store.boot['hrPending'] ?? 0) as int,
         _ => 0,
       };
 
@@ -38,13 +56,14 @@ class HomeScreen extends StatelessWidget {
     return LayoutBuilder(builder: (context, c) {
       final wide = c.maxWidth >= 760;
       final n = context.neo;
+      final sections = visibleSections(store);
       if (!wide) {
         final idx = sections.indexWhere((x) => x.$1 == store.section).clamp(0, 4);
         return Scaffold(
           body: SafeArea(child: _content(context, wide: false)),
           bottomNavigationBar: NavigationBar(
             selectedIndex: idx,
-            onDestinationSelected: (i) => i < 4 ? store.go(sections[i].$1) : _more(context),
+            onDestinationSelected: (i) => i < 4 ? store.go(sections[i].$1) : _more(context, sections),
             destinations: [
               for (final x in sections.take(4)) NavigationDestination(icon: Badge(isLabelVisible: _badge(x.$1) > 0, label: Text('${_badge(x.$1)}'), child: Icon(x.$3)), label: x.$2),
               const NavigationDestination(icon: Icon(Icons.more_horiz), label: 'Thêm'),
@@ -54,7 +73,7 @@ class HomeScreen extends StatelessWidget {
       }
       return Scaffold(
         body: Row(children: [
-          SectionRail(store, badge: _badge),
+          SectionRail(store, sections: sections, badge: _badge),
           VerticalDivider(width: 1, color: n.line),
           Expanded(child: _content(context, wide: true, maxWidth: c.maxWidth)),
         ]),
@@ -83,8 +102,13 @@ class HomeScreen extends StatelessWidget {
         return CalendarPage(store);
       case 'requests':
         return RequestsPage(store);
+      case 'people':
+        return PeoplePage(store);
+      case 'jobs':
+        return JobsPage(store);
       default:
-        final sec = sections.firstWhere((x) => x.$1 == store.section, orElse: () => sections.first);
+        final all = visibleSections(store);
+        final sec = all.firstWhere((x) => x.$1 == store.section, orElse: () => all.first);
         return Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Icon(sec.$3, size: 48, color: n.faint),
@@ -97,7 +121,7 @@ class HomeScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _more(BuildContext context) async {
+  Future<void> _more(BuildContext context, List<(String, String, IconData)> sections) async {
     final pick = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -124,8 +148,9 @@ class HomeScreen extends StatelessWidget {
 
 /// Thanh mục bên trái (máy tính): công ty ở trên, các mục có chấm đỏ, mình ở dưới.
 class SectionRail extends StatelessWidget {
-  const SectionRail(this.store, {super.key, required this.badge});
+  const SectionRail(this.store, {super.key, required this.sections, required this.badge});
   final Store store;
+  final List<(String, String, IconData)> sections;
   final int Function(String) badge;
   @override
   Widget build(BuildContext context) {
@@ -155,8 +180,11 @@ class SectionRail extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 14),
-        for (final x in sections) _RailBtn(icon: x.$3, label: x.$2, on: store.section == x.$1, badge: badge(x.$1), onTap: () => store.go(x.$1)),
-        const Spacer(),
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(children: [for (final x in sections) _RailBtn(icon: x.$3, label: x.$2, on: store.section == x.$1, badge: badge(x.$1), onTap: () => store.go(x.$1))]),
+          ),
+        ),
         IconButton(tooltip: dark ? 'Giao diện sáng' : 'Giao diện tối', onPressed: () => store.toggleTheme(dark), icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, color: n.mut)),
         PopupMenuButton<String>(
           tooltip: me.name,

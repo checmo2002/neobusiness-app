@@ -487,6 +487,9 @@ class Store extends ChangeNotifier {
           final what = {'assigned': 'giao cho bạn', 'submitted': 'nộp việc cần duyệt', 'returned': 'trả lại việc', 'done': 'đã duyệt xong', 'comment': 'bình luận'}[ev];
           notifier.show('${m['by']} $what', t.title, 'tasks');
         }
+      case 'join-requests':
+        if (m['count'] is int) boot['hrPending'] = m['count'];
+        notifyListeners();
       case 'requests' || 'calendar' || 'request-decided':
         loadBadges();
       case 'refresh':
