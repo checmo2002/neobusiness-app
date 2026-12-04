@@ -71,6 +71,21 @@ void main() {
     expect(got.files.single['name'], 'ghi-chu.txt');
     expect(b.unread[dmKey], isNull);
 
+    // công việc: A giao cho B, B làm và nộp, A duyệt "Tốt", B thấy xong và được điểm
+    await b.loadTasks('mine');
+    final title = 'Việc thử ${DateTime.now().millisecondsSinceEpoch}';
+    await a.saveTask({'title': title, 'assigneeId': b.myId, 'points': 10, 'dueAt': DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch});
+    await until(() => b.tasks['mine']!.any((t) => t.title == title), 'B thấy việc mới giao (qua WebSocket)');
+    expect(bn.shown.any((s) => s.contains(title)), isTrue, reason: 'B được báo có việc mới');
+    final task = b.tasks['mine']!.firstWhere((t) => t.title == title);
+    await b.taskWork(task.id, progress: 50);
+    await b.taskSubmit(task.id, 'xong rồi anh');
+    await a.loadTasks('review');
+    expect(a.tasks['review']!.any((t) => t.id == task.id), isTrue, reason: 'A có việc chờ duyệt');
+    await a.taskReview(task.id, 'good', 'tốt');
+    await until(() => b.tasks['mine']!.firstWhere((t) => t.id == task.id).status == 'done', 'B thấy việc đã xong');
+    expect(b.tasks['mine']!.firstWhere((t) => t.id == task.id).score, 12);
+
     a.dispose();
     await b.logout();
     expect(b.phase, Phase.signedOut);

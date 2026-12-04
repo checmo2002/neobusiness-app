@@ -70,6 +70,28 @@ class Message {
   }
 }
 
+class Task {
+  Task(this.j);
+  final Map<String, dynamic> j;
+  int get id => j['id'] as int;
+  String get title => (j['title'] ?? '') as String;
+  String get description => (j['description'] ?? '') as String;
+  int get assigneeId => j['assigneeId'] as int;
+  int get creatorId => j['creatorId'] as int;
+  int? get reviewerId => j['reviewerId'] as int?;
+  int? get planId => j['planId'] as int?;
+  String get priority => (j['priority'] ?? 'normal') as String;
+  DateTime? get due => j['dueAt'] == null ? null : DateTime.fromMillisecondsSinceEpoch(j['dueAt'] as int);
+  String get status => (j['status'] ?? 'todo') as String;
+  int get points => (j['points'] ?? 0) as int;
+  int get progress => (j['progress'] ?? 0) as int;
+  bool get overdue => j['overdue'] == true;
+  num get score => (j['score'] ?? 0) as num;
+  String get rating => (j['rating'] ?? '') as String;
+  String get reviewNote => (j['reviewNote'] ?? '') as String;
+  int get lateDays => (j['lateDays'] ?? 0) as int;
+}
+
 /// Tệp vừa chọn, chờ gửi kèm tin nhắn.
 class PendingFile {
   PendingFile(this.name, this.bytes);
@@ -84,7 +106,14 @@ const emojis = ['👍', '❤️', '😂', '😮', '😢', '🎉', '✅', '🙏']
 /// Trạng thái app: phiên đăng nhập, công ty, kênh, tin nhắn riêng, tin nhắn, kết nối thời gian thực.
 class Store extends ChangeNotifier {
   Store(this.api, {Notifier? notifier}) : notifier = notifier ?? Notifier() {
-    this.notifier.onTap = (key) => open(key);
+    this.notifier.onTap = (key) {
+      if (key.contains(':')) {
+        section = 'chat';
+        open(key);
+      } else {
+        go(key);
+      }
+    };
   }
   final Api api;
   final Notifier notifier;
@@ -102,6 +131,8 @@ class Store extends ChangeNotifier {
   final Map<String, List<Message>> messages = {};
   final Map<String, int> unread = {};
   final Map<String, Map<int, DateTime>> typing = {};
+  Map<String, int> badges = {}; // chấm đỏ trên từng mục: tasks, requests, calendar
+  late String section = api.section; // mục đang mở trên thanh bên trái (mở lại app thì về đúng mục cũ)
   String? conv; // cuộc trò chuyện đang mở
   bool live = false; // đang nối WebSocket
   bool focused = true; // cửa sổ app đang được xem (để quyết định có báo thông báo không)
@@ -211,6 +242,7 @@ class Store extends ChangeNotifier {
   Future<void> loadBadges() async {
     try {
       final b = await api.get('/api/badges') as Map;
+      badges = {for (final k in ['tasks', 'requests', 'calendar']) k: (b[k] ?? 0) as int};
       unread.removeWhere((k, _) => k.startsWith('c:'));
       ((b['channels'] ?? {}) as Map).forEach((k, v) {
         if ((v as int) > 0) unread['c:$k'] = v;
@@ -431,6 +463,18 @@ class Store extends ChangeNotifier {
           online.remove(uid);
         }
         notifyListeners();
+      case 'task':
+        // gộp nhiều sự kiện liền nhau thành một lần tải lại
+        _taskReload?.cancel();
+        _taskReload = Timer(const Duration(milliseconds: 400), _reloadTasks);
+        final t = Task((m['task'] as Map).cast<String, dynamic>());
+        final ev = m['event'];
+        if (m['by'] != null && (ev == 'assigned' && t.assigneeId == myId || ev == 'submitted' || ev == 'returned' || ev == 'done' || ev == 'comment') && (!focused || section != 'tasks')) {
+          final what = {'assigned': 'giao cho bạn', 'submitted': 'nộp việc cần duyệt', 'returned': 'trả lại việc', 'done': 'đã duyệt xong', 'comment': 'bình luận'}[ev];
+          notifier.show('${m['by']} $what', t.title, 'tasks');
+        }
+      case 'requests' || 'calendar' || 'request-decided':
+        loadBadges();
       case 'refresh':
         loadBootstrap();
     }
@@ -439,6 +483,46 @@ class Store extends ChangeNotifier {
   void _set(Phase p) {
     phase = p;
     notifyListeners();
+  }
+
+  void go(String sec) {
+    section = sec;
+    api.setSection(sec);
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- Công việc
+  // Hộp: mine (việc của tôi), assigned (tôi giao), review (cần tôi duyệt), all (tất cả tôi được xem)
+  final Map<String, List<Task>> tasks = {};
+  List<Map<String, dynamic>> plans = [];
+  bool canAssignOthers = false;
+  int reviewCount = 0;
+  Timer? _taskReload;
+
+  Future<void> loadTasks(String box) async {
+    final r = await api.get('/api/tasks?box=$box') as Map;
+    tasks[box] = (r['tasks'] as List).map((t) => Task((t as Map).cast<String, dynamic>())).toList();
+    plans = ((r['plans'] ?? []) as List).cast<Map<String, dynamic>>();
+    canAssignOthers = r['canAssignOthers'] == true;
+    reviewCount = (r['reviewCount'] ?? 0) as int;
+    notifyListeners();
+  }
+
+  Future<Map<String, dynamic>> taskDetail(int id) async => (await api.get('/api/tasks/$id') as Map).cast<String, dynamic>();
+  Future<void> saveTask(Map<String, dynamic> body, {int? id}) => _taskCall(id == null ? '/api/tasks' : '/api/tasks/$id', body);
+  Future<void> taskWork(int id, {int? progress, String? status}) => _taskCall('/api/tasks/$id/work', {'progress': ?progress, 'status': ?status});
+  Future<void> taskSubmit(int id, String note) => _taskCall('/api/tasks/$id/submit', {'note': note});
+  Future<void> taskReview(int id, String result, String note) => _taskCall('/api/tasks/$id/review', {'result': result, 'note': note});
+  Future<void> taskCancel(int id) => _taskCall('/api/tasks/$id/cancel', {});
+  Future<void> taskComment(int id, String body) => _taskCall('/api/tasks/$id/comment', {'body': body});
+
+  Future<void> _taskCall(String path, Map<String, dynamic> body) async {
+    await api.post(path, body);
+    await _reloadTasks();
+  }
+
+  Future<void> _reloadTasks() async {
+    await Future.wait([for (final box in tasks.keys.toList()) loadTasks(box), loadBadges()]);
   }
 
   /// Giao diện sáng / tối / theo máy, lưu trên máy này.
@@ -450,6 +534,7 @@ class Store extends ChangeNotifier {
 
   @override
   void dispose() {
+    _taskReload?.cancel();
     _closeWs();
     super.dispose();
   }

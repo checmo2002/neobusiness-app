@@ -29,6 +29,8 @@ class Api {
   bool get hasSession => _session != null;
   String get theme => _prefs.getString('theme') ?? 'system';
   Future<void> setTheme(String t) => _prefs.setString('theme', t);
+  String get section => _prefs.getString('section') ?? 'chat';
+  Future<void> setSection(String v) => _prefs.setString('section', v);
   String get userAgent => 'NeoBusinessApp/$appVersion (${Platform.operatingSystem})';
   Map<String, String> get authHeaders => {if (_session != null) 'Cookie': 'bex_s=$_session', 'User-Agent': userAgent};
 

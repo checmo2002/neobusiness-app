@@ -3,86 +3,184 @@ import 'package:material_ui/material_ui.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'chat.dart';
+import 'tasks.dart';
 import 'common.dart';
 
-/// Khung chính. Máy tính / máy tính bảng: cột công ty | cột kênh | chat | thành viên.
-/// Điện thoại (< 760px): danh sách kênh, chạm vào thì mở chat toàn màn hình.
+/// Các mục của app (giống thanh bên trái của web).
+const sections = [
+  ('home', 'Trang chủ', Icons.home_outlined),
+  ('chat', 'Chat', Icons.chat_bubble_outline),
+  ('tasks', 'Công việc', Icons.task_alt),
+  ('calendar', 'Lịch', Icons.calendar_month_outlined),
+  ('requests', 'Đơn từ', Icons.edit_note),
+  ('drive', 'Kho file', Icons.folder_outlined),
+];
+
+/// Khung chính. Máy tính / máy tính bảng: thanh mục | nội dung mục (chat thì thêm cột kênh + thành viên).
+/// Điện thoại (< 760px): thanh mục ở dưới; chat là danh sách kênh, chạm vào thì mở chat toàn màn hình.
 class HomeScreen extends StatelessWidget {
   const HomeScreen(this.store, {super.key});
   final Store store;
 
+  int _badge(String sec) => switch (sec) {
+        'chat' => store.unread.values.fold(0, (a, b) => a + b),
+        'tasks' || 'requests' || 'calendar' => store.badges[sec] ?? 0,
+        _ => 0,
+      };
+
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, c) {
-        final wide = c.maxWidth >= 760;
-        if (!wide) {
-          return Scaffold(body: SafeArea(child: ChannelSidebar(store, onOpen: (key) => _openMobile(context, key), showCompanies: true)));
-        }
+    return LayoutBuilder(builder: (context, c) {
+      final wide = c.maxWidth >= 760;
+      final n = context.neo;
+      if (!wide) {
+        final idx = sections.indexWhere((x) => x.$1 == store.section).clamp(0, 4);
         return Scaffold(
-          body: Row(
-            children: [
-              if (store.companies.length > 1) CompanyRail(store),
-              SizedBox(width: 264, child: ChannelSidebar(store, onOpen: store.open)),
-              VerticalDivider(width: 1, color: context.neo.line),
-              Expanded(child: ChatPane(store)),
-              if (c.maxWidth >= 1100) ...[VerticalDivider(width: 1, color: context.neo.line), SizedBox(width: 240, child: MembersPane(store))],
+          body: SafeArea(child: _content(context, wide: false)),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: idx,
+            onDestinationSelected: (i) => i < 4 ? store.go(sections[i].$1) : _more(context),
+            destinations: [
+              for (final x in sections.take(4)) NavigationDestination(icon: Badge(isLabelVisible: _badge(x.$1) > 0, label: Text('${_badge(x.$1)}'), child: Icon(x.$3)), label: x.$2),
+              const NavigationDestination(icon: Icon(Icons.more_horiz), label: 'Thêm'),
             ],
           ),
         );
-      },
+      }
+      return Scaffold(
+        body: Row(children: [
+          SectionRail(store, badge: _badge),
+          VerticalDivider(width: 1, color: n.line),
+          Expanded(child: _content(context, wide: true, maxWidth: c.maxWidth)),
+        ]),
+      );
+    });
+  }
+
+  Widget _content(BuildContext context, {required bool wide, double maxWidth = 0}) {
+    final n = context.neo;
+    switch (store.section) {
+      case 'chat':
+        if (!wide) return ChannelSidebar(store, onOpen: (key) => _openMobile(context, key), showCompanies: true);
+        return Row(children: [
+          SizedBox(width: 264, child: ChannelSidebar(store, onOpen: store.open)),
+          VerticalDivider(width: 1, color: n.line),
+          Expanded(child: ChatPane(store)),
+          if (maxWidth >= 1180) ...[VerticalDivider(width: 1, color: n.line), SizedBox(width: 240, child: MembersPane(store))],
+        ]);
+      case 'tasks':
+        return TasksPage(store);
+      default:
+        final sec = sections.firstWhere((x) => x.$1 == store.section, orElse: () => sections.first);
+        return Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(sec.$3, size: 48, color: n.faint),
+            const SizedBox(height: 12),
+            Text(sec.$2, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20)),
+            const SizedBox(height: 6),
+            Text('Mục này đang được viết lại cho app mới.', style: TextStyle(color: n.mut)),
+          ]),
+        );
+    }
+  }
+
+  Future<void> _more(BuildContext context) async {
+    final pick = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final x in sections.skip(4)) ListTile(leading: Icon(x.$3), title: Text(x.$2), onTap: () => Navigator.pop(c, x.$1)),
+          ListTile(leading: const Icon(Icons.brightness_6_outlined), title: const Text('Đổi giao diện sáng / tối'), onTap: () => Navigator.pop(c, '#theme')),
+          ListTile(leading: const Icon(Icons.logout), title: const Text('Đăng xuất'), onTap: () => Navigator.pop(c, '#logout')),
+        ]),
+      ),
     );
+    if (pick == null || !context.mounted) return;
+    if (pick == '#theme') return store.toggleTheme(Theme.of(context).brightness == Brightness.dark);
+    if (pick == '#logout') return store.logout();
+    store.go(pick);
   }
 
   Future<void> _openMobile(BuildContext context, String key) async {
     store.open(key);
     if (!context.mounted) return;
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => Scaffold(body: SafeArea(child: ChatPane(store, showBack: true))),
-      ),
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(body: SafeArea(child: ChatPane(store, showBack: true)))));
+  }
+}
+
+/// Thanh mục bên trái (máy tính): công ty ở trên, các mục có chấm đỏ, mình ở dưới.
+class SectionRail extends StatelessWidget {
+  const SectionRail(this.store, {super.key, required this.badge});
+  final Store store;
+  final int Function(String) badge;
+  @override
+  Widget build(BuildContext context) {
+    final n = context.neo;
+    final co = store.company;
+    final me = store.userById(store.myId);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: 76,
+      color: n.rail,
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(children: [
+        PopupMenuButton<int>(
+          tooltip: store.companies.length > 1 ? 'Đổi công ty' : (co['name'] as String? ?? ''),
+          enabled: store.companies.length > 1,
+          onSelected: store.switchCompany,
+          itemBuilder: (_) => [for (final x in store.companies) PopupMenuItem(value: x['id'] as int, child: Text(x['name'] as String))],
+          child: Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: n.card2, border: Border.all(color: n.acc, width: 2)),
+            clipBehavior: Clip.antiAlias,
+            alignment: Alignment.center,
+            child: co['avatar'] != null
+                ? Image.network(store.api.abs(co['avatar'] as String), headers: store.api.authHeaders, fit: BoxFit.cover, width: 46, height: 46)
+                : Text(((co['name'] as String?) ?? '?').characters.first.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+          ),
+        ),
+        const SizedBox(height: 14),
+        for (final x in sections) _RailBtn(icon: x.$3, label: x.$2, on: store.section == x.$1, badge: badge(x.$1), onTap: () => store.go(x.$1)),
+        const Spacer(),
+        IconButton(tooltip: dark ? 'Giao diện sáng' : 'Giao diện tối', onPressed: () => store.toggleTheme(dark), icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, color: n.mut)),
+        PopupMenuButton<String>(
+          tooltip: me.name,
+          onSelected: (v) => v == 'logout' ? store.logout() : null,
+          itemBuilder: (_) => [PopupMenuItem(enabled: false, child: Text(me.name, style: const TextStyle(fontWeight: FontWeight.w700))), const PopupMenuItem(value: 'logout', child: Text('Đăng xuất'))],
+          child: Avatar(store, me, size: 38, online: store.live),
+        ),
+      ]),
     );
   }
 }
 
-class CompanyRail extends StatelessWidget {
-  const CompanyRail(this.store, {super.key});
-  final Store store;
+class _RailBtn extends StatelessWidget {
+  const _RailBtn({required this.icon, required this.label, required this.on, required this.badge, required this.onTap});
+  final IconData icon;
+  final String label;
+  final bool on;
+  final int badge;
+  final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    return Container(
-      width: 72,
-      color: n.rail,
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Column(
-        children: [
-          for (final co in store.companies)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Tooltip(
-                message: co['name'] as String,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => store.switchCompany(co['id'] as int),
-                  child: Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(co['id'] == store.company['id'] ? 14 : 24),
-                      color: n.card2,
-                      border: co['id'] == store.company['id'] ? Border.all(color: n.acc, width: 2) : null,
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    alignment: Alignment.center,
-                    child: co['avatar'] != null
-                        ? Image.network(store.api.abs(co['avatar'] as String), headers: store.api.authHeaders, fit: BoxFit.cover, width: 48, height: 48)
-                        : Text((co['name'] as String).characters.first.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
-                  ),
-                ),
-              ),
-            ),
-        ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          width: 64,
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          decoration: BoxDecoration(color: on ? n.acc.withValues(alpha: .14) : null, borderRadius: BorderRadius.circular(12)),
+          child: Column(children: [
+            Badge(isLabelVisible: badge > 0, label: Text(badge > 99 ? '99+' : '$badge'), backgroundColor: n.acc, child: Icon(icon, color: on ? n.acct : n.mut)),
+            const SizedBox(height: 3),
+            Text(label, style: TextStyle(fontSize: 11, fontWeight: on ? FontWeight.w700 : FontWeight.w500, color: on ? n.tx : n.mut), maxLines: 1, overflow: TextOverflow.ellipsis),
+          ]),
+        ),
       ),
     );
   }
