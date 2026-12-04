@@ -250,6 +250,7 @@ class Store extends ChangeNotifier {
     try {
       final b = await api.get('/api/badges') as Map;
       badges = {for (final k in ['tasks', 'requests', 'calendar']) k: (b[k] ?? 0) as int};
+      if (api.pref('calSeen') == b['day']) badges['calendar'] = 0; // đã mở Lịch hôm nay thì tắt chấm đỏ tới hết ngày (giống web)
       unread.removeWhere((k, _) => k.startsWith('c:'));
       ((b['channels'] ?? {}) as Map).forEach((k, v) {
         if ((v as int) > 0) unread['c:$k'] = v;
@@ -349,6 +350,11 @@ class Store extends ChangeNotifier {
     _lastTypingSent = DateTime.now();
     final (k, id) = parse(key);
     _ws!.sink.add(jsonEncode(k == 'c' ? {'type': 'typing', 'channelId': id} : {'type': 'dm-typing', 'threadId': id}));
+  }
+
+  /// Gửi một sự kiện thô qua WebSocket (phòng thoại dùng). Đang mất kết nối thì bỏ qua.
+  void wsSend(Map<String, dynamic> m) {
+    if (live) _ws?.sink.add(jsonEncode(m));
   }
 
   List<User> typingIn(String key) {

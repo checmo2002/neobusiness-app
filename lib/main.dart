@@ -30,6 +30,10 @@ class NeoApp extends StatelessWidget {
       builder: (context, _) => MaterialApp(
         title: 'NeoBusiness',
         debugShowCheckedModeBanner: false,
+      // lịch chọn ngày, giờ… bằng tiếng Việt
+      locale: const Locale('vi'),
+      supportedLocales: const [Locale('vi'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: buildTheme(Brightness.light),
         darkTheme: buildTheme(Brightness.dark),
         themeMode: switch (store.theme) {
