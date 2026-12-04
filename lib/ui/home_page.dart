@@ -17,7 +17,6 @@ const _badgeFill = {'gold': Color(0xFFF5C400), 'blue': Color(0xFF1D9BF0), 'red':
 const _weekdays = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'];
 const _wdShort = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const _warn = Color(0xFFE0884F);
-const voiceSoon = 'Phòng thoại mới (LiveKit) có ở bước 2. Trong lúc chờ, vào phòng thoại bằng app cũ hoặc trang web.';
 
 String _p2(int n) => n.toString().padLeft(2, '0');
 DateTime _ms(Object? v) => DateTime.fromMillisecondsSinceEpoch((v ?? 0) as int);
@@ -181,8 +180,11 @@ class HomeFeed extends ChangeNotifier {
 /// Mục Trang chủ: lời chào + banner công ty, số liệu, việc của bạn, có gì mới, lịch sắp tới, nhắc nhở,
 /// thông báo, phòng thoại, tin nhắn riêng, đồng nghiệp đang trực tuyến (giống renderHome của web).
 class HomePage extends StatefulWidget {
-  const HomePage(this.store, {super.key, this.feed});
+  const HomePage(this.store, {super.key, this.feed, this.onVoice});
   final Store store;
+
+  /// Bấm "Vào" một phòng thoại: vào phòng và mở màn hình phòng (home.dart lo điều hướng).
+  final void Function(int channelId)? onVoice;
 
   /// Chỉ để thử: đưa dữ liệu dựng sẵn thay vì tải từ máy chủ.
   final HomeFeed? feed;
@@ -209,8 +211,6 @@ class _HomePageState extends State<HomePage> {
   }
 
   bool get _wide => MediaQuery.sizeOf(context).width >= 760;
-
-  void _snack(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
   /// Mở cuộc trò chuyện: máy tính chuyển sang mục Chat; điện thoại mở chat toàn màn hình, quay lại về Trang chủ.
   Future<void> _openConv(Future<void> Function() open) async {
@@ -563,7 +563,7 @@ class _HomePageState extends State<HomePage> {
     final voiceChs = s.channels.where((c) => c.isVoice).toList();
     final rooms = voiceChs.where((c) => (f.voice[c.id] ?? []).isNotEmpty).toList();
     int rank(Channel c) => c.deptId == null ? -1 : c.deptId == s.me['deptId'] ? 0 : 1;
-    void soon() => _snack(voiceSoon);
+    void go(Channel c) => widget.onVoice?.call(c.id);
     return _Panel(Icons.volume_up_outlined, 'Phòng thoại', children: [
       if (rooms.isEmpty) ...[
         _muted(n, 'Chưa có ai trong phòng thoại.'),
@@ -571,10 +571,7 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final c in ([...voiceChs]..sort((a, b) => rank(a) - rank(b))).take(3))
-              Tooltip(
-                message: voiceSoon,
-                child: OutlinedButton.icon(onPressed: soon, icon: const Icon(Icons.volume_up_outlined, size: 16), label: Text(c.deptId == null ? c.name : '${c.name} · ${_deptName(c.deptId)}')),
-              ),
+              OutlinedButton.icon(onPressed: () => go(c), icon: const Icon(Icons.volume_up_outlined, size: 16), label: Text(c.deptId == null ? c.name : '${c.name} · ${_deptName(c.deptId)}')),
           ]),
         ],
       ],
@@ -602,7 +599,7 @@ class _HomePageState extends State<HomePage> {
               ]),
             ),
             const SizedBox(width: 12),
-            Tooltip(message: voiceSoon, child: FilledButton(onPressed: soon, style: FilledButton.styleFrom(minimumSize: const Size(0, 40)), child: const Text('Vào'))),
+            FilledButton(onPressed: () => go(rooms[i]), style: FilledButton.styleFrom(minimumSize: const Size(0, 40)), child: const Text('Vào')),
           ]),
         ),
     ]);

@@ -6,7 +6,10 @@ import 'store.dart';
 import 'theme.dart';
 import 'ui/home.dart';
 import 'ui/login.dart';
+import 'ui/personal.dart';
 import 'ui/requests.dart';
+import 'ui/voice.dart';
+import 'voice.dart';
 
 // ignore: unused_element
 AppLifecycleListener? _life; // giữ tham chiếu để bộ nghe không bị thu hồi
@@ -14,7 +17,8 @@ AppLifecycleListener? _life; // giữ tham chiếu để bộ nghe không bị t
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final store = Store(Api(await SharedPreferences.getInstance()));
-  runApp(NeoApp(store));
+  final voice = Voice(store);
+  runApp(NeoApp(store, voice));
   // cửa sổ đang được xem thì không bật thông báo cho cuộc trò chuyện đang mở
   _life = AppLifecycleListener(onStateChange: (st) => store.focused = st == AppLifecycleState.resumed);
   watchRequests(store); // báo "đơn đã duyệt / bị từ chối" kể cả khi chưa mở mục Đơn từ
@@ -22,8 +26,9 @@ Future<void> main() async {
 }
 
 class NeoApp extends StatelessWidget {
-  const NeoApp(this.store, {super.key});
+  const NeoApp(this.store, this.voice, {super.key});
   final Store store;
+  final Voice voice; // không gộp vào listenable: báo nhiều lần mỗi giây khi có người nói
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +50,8 @@ class NeoApp extends StatelessWidget {
         },
         home: switch (store.phase) {
           Phase.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),
-          Phase.ready => HomeScreen(store),
+          Phase.ready => VoiceToasts(voice, child: HomeScreen(store, voice)),
+          Phase.noCompany => PersonalShell(store),
           _ => LoginScreen(store),
         },
       ),

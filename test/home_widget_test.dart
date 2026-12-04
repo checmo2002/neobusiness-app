@@ -36,7 +36,8 @@ Future<(Store, HomeFeed)> _fake() async {
   return (s, f);
 }
 
-Widget _app(Store s, HomeFeed f) => MaterialApp(theme: buildTheme(Brightness.dark), home: Scaffold(body: HomePage(s, feed: f)));
+final joined = <int>[];
+Widget _app(Store s, HomeFeed f) => MaterialApp(theme: buildTheme(Brightness.dark), home: Scaffold(body: HomePage(s, feed: f, onVoice: joined.add)));
 
 void main() {
   for (final size in [const Size(1500, 1000), const Size(1100, 900), const Size(390, 844)]) {
@@ -65,7 +66,7 @@ void main() {
     });
   }
 
-  testWidgets('Xem tất cả cập nhật thì hết nhãn "mới"; Vào phòng thoại báo chưa có', (t) async {
+  testWidgets('Xem tất cả cập nhật thì hết nhãn "mới"; Vào phòng thoại gọi onVoice', (t) async {
     t.view.physicalSize = const Size(1500, 1000);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -81,7 +82,7 @@ void main() {
     await t.scrollUntilVisible(find.text('Vào'), 300);
     await t.tap(find.text('Vào'));
     await t.pump();
-    expect(find.textContaining('LiveKit'), findsWidgets);
+    expect(joined, isNotEmpty);
     f.dispose();
   });
 

@@ -99,7 +99,8 @@ class PendingFile {
   final Uint8List bytes;
 }
 
-enum Phase { loading, signedOut, needOtp, noCompany, ready }
+/// setup: máy chủ trống, tạo quản trị nền tảng. mustChange: đang dùng mật khẩu tạm, phải đổi trước.
+enum Phase { loading, setup, signedOut, needOtp, mustChange, noCompany, ready }
 
 const emojis = ['👍', '❤️', '😂', '😮', '😢', '🎉', '✅', '🙏']; // máy chủ chỉ nhận đúng các biểu tượng này
 
@@ -123,6 +124,8 @@ class Store extends ChangeNotifier {
   Map<String, dynamic> me = {};
   Map<String, dynamic> boot = {}; // nguyên gói /api/bootstrap (phòng ban, nhóm, phòng thoại, quyền…) cho các mục cần
   Map<String, dynamic> features = {}; // công tắc nền tảng: attendance, money, jobs, plans
+  Map<String, dynamic> state = {}; // nguyên gói /api/state: platformReady, user, companies, mail, signupBusiness…
+  String? pendingJoin; // mã link mời dán lúc chưa đăng nhập: vào trang cá nhân thì hỏi gửi yêu cầu tham gia (như bex_join của web)
   /// Mọi sự kiện WebSocket thô từ máy chủ, cho từng mục tự nghe (Lịch, Đơn từ, Kho file…).
   final _events = StreamController<Map<String, dynamic>>.broadcast();
   Stream<Map<String, dynamic>> get events => _events.stream;
@@ -159,8 +162,7 @@ class Store extends ChangeNotifier {
 
   Future<void> start() async {
     await notifier.init();
-    if (!api.hasSession) return _set(Phase.signedOut);
-    await _afterLogin();
+    await _afterLogin(); // không có phiên vẫn hỏi /api/state: máy chủ trống thì vào bước thiết lập
   }
 
   Future<void> login(String email, String password) async {
@@ -187,14 +189,22 @@ class Store extends ChangeNotifier {
     _set(Phase.signedOut);
   }
 
+  /// Đọc lại /api/state và chuyển màn hình cho đúng (sau đăng ký, đổi mật khẩu, được nhận vào công ty…).
+  Future<void> refresh() => _afterLogin();
+
   Future<void> _afterLogin() async {
     try {
-      final st = await api.get('/api/state') as Map;
+      final st = (await api.get('/api/state') as Map).cast<String, dynamic>();
+      state = st;
+      features = ((st['features'] ?? features) as Map).cast<String, dynamic>();
+      if (st['platformReady'] == false) return _set(Phase.setup);
       if (st['stage'] == 'otp') return _set(Phase.needOtp);
       if (st['stage'] != 'full') {
         await api.forget();
         return _set(Phase.signedOut);
       }
+      me = ((st['user'] ?? me) as Map).cast<String, dynamic>();
+      if (me['mustChangePw'] == true) return _set(Phase.mustChange);
       if (st['currentCompanyId'] == null) return _set(Phase.noCompany);
       await loadBootstrap();
       _connect();

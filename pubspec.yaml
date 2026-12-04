@@ -45,6 +45,7 @@ dependencies:
   path_provider: ^2.1.6
   url_launcher: ^6.3.3
   flutter_webrtc: ^1.7.0
+  qr: ^4.0.1
 
 dev_dependencies:
   flutter_test:

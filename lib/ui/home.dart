@@ -3,7 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'chat.dart';
+import '../voice.dart';
 import 'admin.dart';
+import 'login.dart' show parseLink;
+import 'personal.dart';
+import 'plan.dart';
+import 'platform.dart';
+import 'settings.dart';
 import 'calendar.dart';
 import 'company_settings.dart';
 import 'cash.dart';
@@ -15,6 +21,7 @@ import 'jobs.dart';
 import 'people.dart';
 import 'requests.dart';
 import 'tasks.dart';
+import 'voice.dart';
 import 'common.dart';
 import 'profile.dart';
 
@@ -46,8 +53,12 @@ List<(String, String, IconData)> visibleSections(Store s) {
 /// Khung chính. Máy tính / máy tính bảng: thanh mục | nội dung mục (chat thì thêm cột kênh + thành viên).
 /// Điện thoại (< 760px): thanh mục ở dưới; chat là danh sách kênh, chạm vào thì mở chat toàn màn hình.
 class HomeScreen extends StatelessWidget {
-  const HomeScreen(this.store, {super.key});
+  const HomeScreen(this.store, this.voice, {super.key});
   final Store store;
+  final Voice voice;
+
+  /// Phòng thoại nằm trong mục Trò chuyện (như web): thanh mục vẫn sáng "Trò chuyện".
+  String get _sec => store.section == 'voice' ? 'chat' : store.section;
 
   int _badge(String sec) => switch (sec) {
         'chat' => store.unread.values.fold(0, (a, b) => a + b),
@@ -63,7 +74,7 @@ class HomeScreen extends StatelessWidget {
       final n = context.neo;
       final sections = visibleSections(store);
       if (!wide) {
-        final idx = sections.indexWhere((x) => x.$1 == store.section).clamp(0, 4);
+        final idx = sections.indexWhere((x) => x.$1 == _sec).clamp(0, 4);
         return Scaffold(
           body: SafeArea(child: _content(context, wide: false)),
           bottomNavigationBar: NavigationBar(
@@ -78,7 +89,7 @@ class HomeScreen extends StatelessWidget {
       }
       return Scaffold(
         body: Row(children: [
-          SectionRail(store, sections: sections, badge: _badge),
+          SectionRail(store, sections: sections, badge: _badge, current: _sec),
           VerticalDivider(width: 1, color: n.line),
           Expanded(child: _content(context, wide: true, maxWidth: c.maxWidth)),
         ]),
@@ -89,16 +100,22 @@ class HomeScreen extends StatelessWidget {
   Widget _content(BuildContext context, {required bool wide, double maxWidth = 0}) {
     final n = context.neo;
     switch (store.section) {
-      case 'chat':
-        if (!wide) return ChannelSidebar(store, onOpen: (key) => _openMobile(context, key), showCompanies: true);
+      case 'voice' when wide && voice.viewing != null:
         return Row(children: [
-          SizedBox(width: 264, child: ChannelSidebar(store, onOpen: store.open)),
+          SizedBox(width: 264, child: _side(context, wide: true)),
+          VerticalDivider(width: 1, color: n.line),
+          Expanded(child: VoiceStage(store, voice)),
+        ]);
+      case 'chat' || 'voice':
+        if (!wide) return _side(context, wide: false);
+        return Row(children: [
+          SizedBox(width: 264, child: _side(context, wide: true)),
           VerticalDivider(width: 1, color: n.line),
           Expanded(child: ChatPane(store)),
           if (maxWidth >= 1180) ...[VerticalDivider(width: 1, color: n.line), SizedBox(width: 240, child: MembersPane(store))],
         ]);
       case 'home':
-        return HomePage(store);
+        return HomePage(store, onVoice: (id) => _voice(context, id, wide: wide));
       case 'tasks':
         return TasksPage(store);
       case 'drive':
@@ -121,6 +138,12 @@ class HomeScreen extends StatelessWidget {
         return AdminPage(store);
       case 'company':
         return CompanySettingsPage(store);
+      case 'settings':
+        return SettingsPage(store);
+      case 'plan':
+        return PlanPage(store);
+      case 'platform':
+        return PlatformPage(store);
       default:
         final all = visibleSections(store);
         final sec = all.firstWhere((x) => x.$1 == store.section, orElse: () => all.first);
@@ -143,6 +166,8 @@ class HomeScreen extends StatelessWidget {
       builder: (c) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           for (final x in sections.skip(4)) ListTile(leading: Icon(x.$3), title: Text(x.$2), onTap: () => Navigator.pop(c, x.$1)),
+          ListTile(leading: const Icon(Icons.settings_outlined), title: const Text('Cài đặt'), onTap: () => Navigator.pop(c, 'settings')),
+          ListTile(leading: const Icon(Icons.link), title: const Text('Dán link mời hoặc mã QR'), onTap: () => Navigator.pop(c, '#link')),
           ListTile(leading: const Icon(Icons.brightness_6_outlined), title: const Text('Đổi giao diện sáng / tối'), onTap: () => Navigator.pop(c, '#theme')),
           ListTile(leading: const Icon(Icons.logout), title: const Text('Đăng xuất'), onTap: () => Navigator.pop(c, '#logout')),
         ]),
@@ -151,7 +176,30 @@ class HomeScreen extends StatelessWidget {
     if (pick == null || !context.mounted) return;
     if (pick == '#theme') return store.toggleTheme(Theme.of(context).brightness == Brightness.dark);
     if (pick == '#logout') return store.logout();
+    if (pick == '#link') return pasteLink(context, store);
     store.go(pick);
+  }
+
+  Widget _side(BuildContext context, {required bool wide}) => ChannelSidebar(
+    store,
+    voice,
+    onOpen: wide ? store.open : (key) => _openMobile(context, key),
+    onVoice: (id, {join = true}) => _voice(context, id, wide: wide, join: join),
+    showCompanies: !wide,
+  );
+
+  /// Vào phòng thoại (bấm là vào luôn, như web) rồi mở màn hình phòng: máy tính trong mục, điện thoại một trang riêng.
+  void _voice(BuildContext context, Object id, {required bool wide, bool join = true}) {
+    if (join && voice.chId != id) {
+      voice.join(id);
+    } else {
+      voice.open(id);
+    }
+    if (wide) {
+      store.go('voice');
+    } else {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(body: SafeArea(child: VoiceStage(store, voice, showBack: true)))));
+    }
   }
 
   Future<void> _openMobile(BuildContext context, String key) async {
@@ -163,8 +211,9 @@ class HomeScreen extends StatelessWidget {
 
 /// Thanh mục bên trái (máy tính): công ty ở trên, các mục có chấm đỏ, mình ở dưới.
 class SectionRail extends StatelessWidget {
-  const SectionRail(this.store, {super.key, required this.sections, required this.badge});
+  const SectionRail(this.store, {super.key, required this.sections, required this.badge, required this.current});
   final Store store;
+  final String current;
   final List<(String, String, IconData)> sections;
   final int Function(String) badge;
   @override
@@ -197,14 +246,23 @@ class SectionRail extends StatelessWidget {
         const SizedBox(height: 14),
         Expanded(
           child: SingleChildScrollView(
-            child: Column(children: [for (final x in sections) _RailBtn(icon: x.$3, label: x.$2, on: store.section == x.$1, badge: badge(x.$1), onTap: () => store.go(x.$1))]),
+            child: Column(children: [for (final x in sections) _RailBtn(icon: x.$3, label: x.$2, on: current == x.$1, badge: badge(x.$1), onTap: () => store.go(x.$1))]),
           ),
         ),
         IconButton(tooltip: dark ? 'Giao diện sáng' : 'Giao diện tối', onPressed: () => store.toggleTheme(dark), icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, color: n.mut)),
         PopupMenuButton<String>(
           tooltip: me.name,
-          onSelected: (v) => v == 'logout' ? store.logout() : null,
-          itemBuilder: (_) => [PopupMenuItem(enabled: false, child: Text(me.name, style: const TextStyle(fontWeight: FontWeight.w700))), const PopupMenuItem(value: 'logout', child: Text('Đăng xuất'))],
+          onSelected: (v) => switch (v) {
+            'logout' => store.logout(),
+            'link' => pasteLink(context, store),
+            _ => store.go(v),
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(enabled: false, child: Text(me.name, style: const TextStyle(fontWeight: FontWeight.w700))),
+            const PopupMenuItem(value: 'settings', child: Text('Cài đặt')),
+            const PopupMenuItem(value: 'link', child: Text('Dán link mời hoặc mã QR')),
+            const PopupMenuItem(value: 'logout', child: Text('Đăng xuất')),
+          ],
           child: Avatar(store, me, size: 38, online: store.live),
         ),
       ]),
@@ -243,9 +301,11 @@ class _RailBtn extends StatelessWidget {
 }
 
 class ChannelSidebar extends StatelessWidget {
-  const ChannelSidebar(this.store, {super.key, required this.onOpen, this.showCompanies = false});
+  const ChannelSidebar(this.store, this.voice, {super.key, required this.onOpen, required this.onVoice, this.showCompanies = false});
   final Store store;
+  final Voice voice;
   final void Function(String key) onOpen;
+  final void Function(Object id, {bool join}) onVoice;
   final bool showCompanies;
 
   @override
@@ -333,6 +393,7 @@ class ChannelSidebar extends StatelessWidget {
               ],
             ),
           ),
+          ListenableBuilder(listenable: voice, builder: (_, _) => VoicePanel(store, voice, onOpen: () => onVoice(voice.chId!, join: false))),
           _MeBar(store),
         ],
       ),
@@ -340,16 +401,8 @@ class ChannelSidebar extends StatelessWidget {
   }
 
   Widget _chan(BuildContext context, Channel ch) {
-    final n = context.neo;
     return ch.isVoice
-        ? _ConvTile(
-            store,
-            null,
-            onOpen: (_) => ScaffoldMessenger.of(context)
-                .showSnackBar(const SnackBar(content: Text('Phòng thoại mới (LiveKit) có ở bước 2. Trong lúc chờ, vào phòng thoại bằng app cũ hoặc trang web.'))),
-            leading: Icon(Icons.volume_up_outlined, size: 18, color: n.faint),
-            label: ch.name,
-          )
+        ? ListenableBuilder(listenable: voice, builder: (_, _) => VoiceChannelTile(store, voice, ch, onOpen: () => onVoice(ch.id)))
         : _ConvTile(store, 'c:${ch.id}', onOpen: onOpen, leading: null, label: ch.name);
   }
 
@@ -595,6 +648,11 @@ class _MeBar extends StatelessWidget {
             icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, color: n.mut, size: 20),
           ),
           IconButton(
+            tooltip: 'Cài đặt',
+            onPressed: () => store.go('settings'),
+            icon: Icon(Icons.settings_outlined, color: n.mut, size: 20),
+          ),
+          IconButton(
             tooltip: 'Đăng xuất',
             onPressed: store.logout,
             icon: Icon(Icons.logout, color: n.mut, size: 20),
@@ -644,5 +702,39 @@ class MembersPane extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Dán link mời (/join/…) hoặc link/mã đăng nhập QR (/ql/…) khi đã ở trong công ty; app chưa nhận deep link của hệ điều hành.
+Future<void> pasteLink(BuildContext context, Store store) async {
+  final c = TextEditingController();
+  final v = await showDialog<String>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: const Text('Dán link mời hoặc mã QR'),
+      content: SizedBox(
+        width: 420,
+        child: TextField(
+          controller: c,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'https://…/join/… hoặc https://…/ql/…'),
+          onSubmitted: (x) => Navigator.pop(d, x),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d), child: const Text('Huỷ')),
+        FilledButton(onPressed: () => Navigator.pop(d, c.text), child: const Text('Tiếp tục')),
+      ],
+    ),
+  );
+  c.dispose();
+  if (v == null || !context.mounted) return;
+  final l = parseLink(v);
+  if (l?.$1 == 'join') {
+    await askJoin(context, store, l!.$2);
+  } else if (l?.$1 == 'ql') {
+    await approveQrLogin(context, store, v);
+  } else {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Không nhận ra link. Dán link mời (/join/…) hoặc link đăng nhập QR (/ql/…).')));
   }
 }
