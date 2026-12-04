@@ -6,10 +6,11 @@ plugins {
 
 android {
     namespace = "vn.beso.neobusiness"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37 // flutter_local_notifications và androidx.core mới cần SDK 37 để dựng
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true // flutter_local_notifications cần
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -46,4 +47,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
