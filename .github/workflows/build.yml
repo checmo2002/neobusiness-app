@@ -1,4 +1,4 @@
-# Dựng app Windows (bộ cài), Android (APK), macOS (zip) mỗi lần đẩy mã; tải ở Actions → Artifacts.
+# Dựng app Windows (bộ cài), Android (APK) mỗi lần đẩy mã; tải ở Actions → Artifacts.
 # Đẩy tag v<phiên bản> (khớp dòng version: trong pubspec.yaml, ví dụ v1.0.1 hoặc v1.0.1-thu) thì tạo GitHub Release
 # kèm latest.json để app tự cập nhật (lib/update.dart). Tag có dấu "-" là pre-release: app không nhận.
 # Khoá ký Android: secrets ANDROID_KEYSTORE_B64 (base64 của tệp .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
@@ -57,22 +57,9 @@ jobs:
           mv build/app/outputs/flutter-apk/app-release.apk "NeoBusiness-$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml).apk"
       - uses: actions/upload-artifact@v4
         with: { name: NeoBusiness-android, path: NeoBusiness-*.apk }
-  macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with: { channel: stable }
-      - run: flutter pub get
-      - run: flutter build macos --release
-      # shortcut: chưa ký Developer ID / công chứng, máy Mac mở lần đầu phải vào Cài đặt → Quyền riêng tư → "Vẫn mở"; có tài khoản Apple Developer thì ký + notarize ở đây
-      - run: |
-          ditto -c -k --keepParent build/macos/Build/Products/Release/NeoBusiness.app "NeoBusiness-$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)-macos.zip"
-      - uses: actions/upload-artifact@v4
-        with: { name: NeoBusiness-macos, path: NeoBusiness-*-macos.zip }
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, android, macos]
+    needs: [windows, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -93,3 +80,22 @@ jobs:
           cat dist/latest.json
           pre=; [[ "$TAG" == *-* ]] && pre=--prerelease
           gh release create "$TAG" dist/* --title "NeoBusiness $v" --notes "$notes" $pre
+  # macOS chỉ dựng khi phát hành (máy macOS của GitHub hay phải xếp hàng lâu), rồi gắn zip vào bản phát hành đã tạo.
+  # latest.json không có mục macos: app trên Mac mở trang bản phát hành (page) để tải.
+  macos:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: release
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - run: flutter pub get
+      - run: flutter build macos --release
+      # shortcut: chưa ký Developer ID / công chứng, máy Mac mở lần đầu phải vào Cài đặt → Quyền riêng tư → "Vẫn mở"; có tài khoản Apple Developer thì ký + notarize ở đây
+      - run: |
+          ditto -c -k --keepParent build/macos/Build/Products/Release/NeoBusiness.app "NeoBusiness-$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)-macos.zip"
+      - run: gh release upload "$GITHUB_REF_NAME" NeoBusiness-*-macos.zip
+        env: { GH_TOKEN: '${{ github.token }}' }

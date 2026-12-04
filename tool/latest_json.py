@@ -7,7 +7,7 @@ lib/update.dart đọc tệp này từ https://github.com/<repo>/releases/latest
 """
 import hashlib, json, os, sys, time
 
-KIND = {'.exe': 'windows', '.apk': 'android', '.zip': 'macos'}
+KIND = {'.exe': 'windows', '.apk': 'android'}
 
 
 def manifest(folder, tag, repo, notes):

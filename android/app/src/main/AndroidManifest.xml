@@ -51,9 +51,9 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="https" android:host="bexbusiness.xyz"/>
-                <data android:pathPrefix="/join"/>
-                <data android:pathPrefix="/reset"/>
-                <data android:pathPrefix="/ql"/>
+                <data android:pathPrefix="/join/"/>
+                <data android:pathPrefix="/reset/"/>
+                <data android:pathPrefix="/ql/"/>
             </intent-filter>
         </activity>
         <service
