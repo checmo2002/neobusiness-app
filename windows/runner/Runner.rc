@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "vn.beso" "\0"
-            VALUE "FileDescription", "neobusiness" "\0"
+            VALUE "CompanyName", "NEOWORLD" "\0"
+            VALUE "FileDescription", "NeoBusiness" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "neobusiness" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 vn.beso. All rights reserved." "\0"
-            VALUE "OriginalFilename", "neobusiness.exe" "\0"
-            VALUE "ProductName", "neobusiness" "\0"
+            VALUE "LegalCopyright", "NEOWORLD" "\0"
+            VALUE "OriginalFilename", "NeoBusiness.exe" "\0"
+            VALUE "ProductName", "NeoBusiness" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
