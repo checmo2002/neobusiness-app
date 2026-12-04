@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Thông báo hệ thống (Windows, macOS, Linux, Android, iPhone). Lỗi thì bỏ qua: thông báo không được làm hỏng app.
 class Notifier {
@@ -33,7 +34,13 @@ class Notifier {
     }
   }
 
+  /// Hiện thông báo nếu người dùng bật "Thông báo trên màn hình" (khoá `notify`, mặc định tắt như web).
   Future<void> show(String title, String body, String key) async {
+    if ((await SharedPreferences.getInstance()).getBool('notify') ?? false) await display(title, body.length > 160 ? body.substring(0, 160) : body, key);
+  }
+
+  /// Hiện thật lên hệ thống (không xét cài đặt).
+  Future<void> display(String title, String body, String key) async {
     if (!_ready) return;
     try {
       await _p.show(

@@ -152,7 +152,7 @@ class HomeFeed extends ChangeNotifier {
       case 'calendar':
         loadUpcoming();
       case 'news':
-        loadUpdates().then((_) => onToast?.call('NeoBusiness vừa có cập nhật mới'));
+        loadUpdates(); // câu báo do Store hiện chung toàn app
       case 'task':
         _mineT?.cancel();
         _mineT = Timer(const Duration(milliseconds: 400), loadMine);

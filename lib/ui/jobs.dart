@@ -515,9 +515,7 @@ class _JobsPageState extends State<JobsPage> {
     super.initState();
     _sub = s.events.listen((m) {
       if (m['type'] == 'job-decided' && mounted) {
-        final t = '${m['title'] ?? ''}';
-        hrToast(context, m['accepted'] == true ? '${m['company'] ?? 'Công ty'} nhận hồ sơ $t' : 'Kết quả ứng tuyển $t: chưa phù hợp', 6000);
-        _load();
+        _load(); // câu báo do Store hiện chung toàn app
       }
     });
     _load();
@@ -868,8 +866,7 @@ class _HrJobsState extends State<HrJobs> {
     super.initState();
     _sub = s.events.listen((m) {
       if (m['type'] == 'job-apply' && mounted) {
-        hrToast(context, '${m['name']} ứng tuyển ${m['title']}', 5000);
-        _load();
+        _load(); // câu báo do Store hiện chung toàn app
       }
     });
     _load();

@@ -9,6 +9,9 @@ import 'package:qr/qr.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api.dart';
+import '../prefs.dart';
+import '../voice.dart';
+import '../sfx.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'common.dart';
@@ -208,6 +211,9 @@ class _SettingsPageState extends State<SettingsPage> {
     } else {
       await p.setString(k, '$v');
     }
+    // đang trong phòng thoại: mở lại micro với lọc ồn / vọng / cân bằng mới (web: switchMic)
+    final v2 = Voice.current;
+    if (v2 != null && v2.chId != null && const {'voice.ns', 'voice.ec', 'voice.agc', 'voice.ai'}.contains(k)) await v2.setMic(v2.pref('mic'));
     if (mounted) setState(() {});
   }
 
@@ -815,7 +821,10 @@ class _SettingsPageState extends State<SettingsPage> {
           isExpanded: true,
           decoration: const InputDecoration(labelText: 'Cỡ chữ'),
           items: [for (final (k, v) in const [(14, 'Nhỏ'), (15, 'Vừa'), (17, 'Lớn'), (19, 'Rất lớn')]) DropdownMenuItem(value: k, child: Text('$v (${k}px)'))],
-          onChanged: (v) => _setPref('fs', v),
+          onChanged: (v) {
+            _setPref('fs', v);
+            if (v != null) msgFontSize.value = v.toDouble();
+          },
         ),
       ],
     );
@@ -835,7 +844,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Bộ âm thanh'),
                 items: [for (final e in sfxThemes.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
-                onChanged: (v) => _setPref('sfxTheme', v),
+                onChanged: (v) => _setPref('sfxTheme', v).then((_) => Sfx.play('done', force: true)),
               ),
             ),
             SizedBox(
@@ -844,12 +853,25 @@ class _SettingsPageState extends State<SettingsPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text.rich(TextSpan(children: [const TextSpan(text: 'Âm lượng: '), TextSpan(text: '$vol%', style: const TextStyle(fontWeight: FontWeight.w800))]), style: TextStyle(color: n.mut, fontSize: 13)),
-                  Slider(value: vol.toDouble(), min: 0, max: 100, divisions: 20, label: '$vol%', onChanged: (v) => _setPref('vol', v.round())),
+                  Slider(
+                    value: vol.toDouble(),
+                    min: 0,
+                    max: 100,
+                    divisions: 20,
+                    label: '$vol%',
+                    onChanged: (v) => _setPref('vol', v.round()),
+                    onChangeEnd: (_) => Sfx.play('done', force: true),
+                  ),
                 ],
               ),
             ),
           ],
         ),
+        // nghe thử từng âm (sfx-grid của web)
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final e in Sfx.names.entries)
+            OutlinedButton.icon(onPressed: () => Sfx.play(e.key, force: true), icon: const Icon(Icons.volume_up_outlined, size: 16), label: Text(e.value)),
+        ]),
         swRow(context, 'Âm báo tin nhắn mới', 'Khi có tin ở kênh hoặc cuộc trò chuyện bạn không mở', _pref<bool>('sound'), (v) => _setPref('sound', v)),
         swRow(context, 'Thông báo trên màn hình', 'Báo tin nhắn riêng, ai đó nhắc tên bạn, việc được giao, kết quả duyệt.', _pref<bool>('notify'), (v) => _setPref('notify', v)),
         if (_pref<bool>('notify'))

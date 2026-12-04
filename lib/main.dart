@@ -1,7 +1,10 @@
+import 'package:app_links/app_links.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
+import 'deeplink.dart';
+import 'prefs.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'ui/home.dart';
@@ -13,12 +16,18 @@ import 'voice.dart';
 
 // ignore: unused_element
 AppLifecycleListener? _life; // giữ tham chiếu để bộ nghe không bị thu hồi
+// ignore: unused_element
+DeepLinks? _links;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final store = Store(Api(await SharedPreferences.getInstance()));
+  final prefs = await SharedPreferences.getInstance();
+  loadPrefs(prefs);
+  final store = Store(Api(prefs));
   final voice = Voice(store);
   runApp(NeoApp(store, voice));
+  // link mời / đặt lại mật khẩu / đăng nhập QR mở app (lúc khởi động và khi đang chạy)
+  _links = DeepLinks(store)..start(AppLinks().uriLinkStream);
   // cửa sổ đang được xem thì không bật thông báo cho cuộc trò chuyện đang mở
   _life = AppLifecycleListener(onStateChange: (st) => store.focused = st == AppLifecycleState.resumed);
   watchRequests(store); // báo "đơn đã duyệt / bị từ chối" kể cả khi chưa mở mục Đơn từ
@@ -36,6 +45,7 @@ class NeoApp extends StatelessWidget {
       listenable: store,
       builder: (context, _) => MaterialApp(
         title: 'NeoBusiness',
+        navigatorKey: navKey,
         debugShowCheckedModeBanner: false,
       // lịch chọn ngày, giờ… bằng tiếng Việt
       locale: const Locale('vi'),

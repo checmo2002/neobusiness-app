@@ -6,6 +6,8 @@ import 'package:web_socket_channel/io.dart';
 
 import 'api.dart';
 import 'notify.dart';
+import 'sfx.dart';
+import 'ui/requests.dart' show vnd;
 
 class User {
   User(this.j);
@@ -129,6 +131,16 @@ class Store extends ChangeNotifier {
   /// Mọi sự kiện WebSocket thô từ máy chủ, cho từng mục tự nghe (Lịch, Đơn từ, Kho file…).
   final _events = StreamController<Map<String, dynamic>>.broadcast();
   Stream<Map<String, dynamic>> get events => _events.stream;
+  /// Câu báo chung toàn app (toast của web): (chữ, số mili giây). VoiceToasts hiện thành SnackBar.
+  final _toasts = StreamController<(String, int)>.broadcast();
+  Stream<(String, int)> get toasts => _toasts.stream;
+  void toast(String msg, [int ms = 3500]) => _toasts.add((msg, ms));
+
+  /// Thông báo hệ thống chỉ khi cửa sổ app không được xem (như web: tab bị ẩn). Tắt/bật ở Cài đặt (khoá `notify`).
+  void notify(String title, String body, String key) {
+    if (!focused) notifier.show(title, body, key);
+  }
+
   Map<String, dynamic> company = {};
   List<Map<String, dynamic>> companies = [];
   List<Map<String, dynamic>> departments = [];
@@ -185,6 +197,7 @@ class Store extends ChangeNotifier {
     messages.clear();
     unread.clear();
     dms = [];
+    upcoming = [];
     conv = null;
     _set(Phase.signedOut);
   }
@@ -236,8 +249,35 @@ class Store extends ChangeNotifier {
     if (conv == null || (conv!.startsWith('c:') && channelOf(conv) == null)) conv = firstText == null ? null : 'c:${firstText.id}';
     phase = Phase.ready;
     notifyListeners();
-    await Future.wait([loadBadges(), loadDms()]);
+    await Future.wait([loadBadges(), loadDms(), loadUpcoming()]);
+    _remindT ??= Timer.periodic(const Duration(seconds: 30), (_) => checkReminders());
     if (conv != null) await open(conv!);
+  }
+
+  // ---- nhắc lịch: 10 phút trước giờ họp (khi đang mở app), giống web
+  List<Map<String, dynamic>> upcoming = []; // sự kiện 14 ngày tới
+  final Set<int> _reminded = {};
+  Timer? _remindT;
+
+  Future<void> loadUpcoming() async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    try {
+      upcoming = ((await api.get('/api/calendar?from=$now&to=${now + 14 * 86400000}') as Map)['events'] as List).cast<Map<String, dynamic>>();
+    } catch (_) {
+      upcoming = [];
+    }
+  }
+
+  void checkReminders([DateTime? at]) {
+    final t = (at ?? DateTime.now()).millisecondsSinceEpoch;
+    for (final e in upcoming) {
+      final start = e['startAt'] as int;
+      if (e['allDay'] != true && start - t <= 600000 && start > t - 60000 && _reminded.add(e['id'] as int)) {
+        final d = DateTime.fromMillisecondsSinceEpoch(start), loc = '${e['location'] ?? ''}';
+        Sfx.play('remind');
+        toast('Sắp tới: ${e['title']} lúc ${'${d.hour}'.padLeft(2, '0')}:${'${d.minute}'.padLeft(2, '0')}${loc.isNotEmpty ? ' · $loc' : ''}');
+      }
+    }
   }
 
   Future<void> loadDms() async {
@@ -324,7 +364,7 @@ class Store extends ChangeNotifier {
   }
 
   /// Gửi tin: tải tệp lên trước (nếu có), rồi gửi tin kèm mã tệp, trả lời, người được nhắc.
-  Future<void> send(String body, {List<PendingFile> files = const [], int? replyTo}) async {
+  Future<void> send(String body, {List<PendingFile> files = const [], int? replyTo, bool ack = false}) async {
     final key = conv;
     if (key == null || (body.trim().isEmpty && files.isEmpty)) return;
     final (k, id) = parse(key);
@@ -334,7 +374,7 @@ class Store extends ChangeNotifier {
       ids.add((r['file'] as Map)['id'] as String);
     }
     final mentions = k == 'c' ? users.values.where((u) => u.id != myId && body.contains('@${u.name}')).map((u) => u.id).toList() : <int>[];
-    final r = await api.post('${_base(key)}/messages', {'body': body, if (ids.isNotEmpty) 'files': ids, 'replyTo': ?replyTo, if (mentions.isNotEmpty) 'mentions': mentions});
+    final r = await api.post('${_base(key)}/messages', {'body': body, if (ids.isNotEmpty) 'files': ids, 'replyTo': ?replyTo, if (mentions.isNotEmpty) 'mentions': mentions, if (ack && k == 'c') 'ack': true});
     _addMessage(Message(((r as Map)['message'] as Map).cast<String, dynamic>()));
   }
 
@@ -390,11 +430,19 @@ class Store extends ChangeNotifier {
     } else if (m.userId != myId && isNew) {
       unread[key] = (unread[key] ?? 0) + 1;
     }
-    // Thông báo hệ thống: tin riêng hoặc có nhắc tên mình, khi không đang xem đúng cuộc trò chuyện đó.
-    if (m.userId != myId && isNew && m.sys == null && (key.startsWith('d:') || m.mentions.contains(myId)) && (!focused || key != conv)) {
-      final who = userById(m.userId).name;
-      final text = m.body.isNotEmpty ? m.body : '📎 Tệp đính kèm';
-      notifier.show(key.startsWith('d:') ? who : '$who trong ${titleOf(key)}', text, key);
+    // Âm báo và thông báo hệ thống giống web: nhắc tên mình luôn kêu; tin khác chỉ kêu khi không đang xem cuộc trò chuyện đó và bật "Âm báo tin nhắn mới".
+    if (m.userId != myId && isNew) {
+      final dm = key.startsWith('d:'), ment = m.mentions.contains(myId);
+      final viewing = focused && key == conv && section == 'chat';
+      if (ment) {
+        Sfx.play('dm');
+      } else if (!viewing) {
+        Sfx.play(dm ? 'dm' : 'msg', ifPref: 'sound');
+      }
+      if (m.sys == null && (dm || ment)) {
+        final who = userById(m.userId).name;
+        notify(dm ? who : '$who nhắc bạn trong ${titleOf(key)}', m.body.isNotEmpty ? m.body : '[Tệp đính kèm]', key);
+      }
     }
     notifyListeners();
   }
@@ -492,16 +540,68 @@ class Store extends ChangeNotifier {
         _taskReload?.cancel();
         _taskReload = Timer(const Duration(milliseconds: 400), _reloadTasks);
         final t = Task((m['task'] as Map).cast<String, dynamic>());
-        final ev = m['event'];
-        if (m['by'] != null && (ev == 'assigned' && t.assigneeId == myId || ev == 'submitted' || ev == 'returned' || ev == 'done' || ev == 'comment') && (!focused || section != 'tasks')) {
-          final what = {'assigned': 'giao cho bạn', 'submitted': 'nộp việc cần duyệt', 'returned': 'trả lại việc', 'done': 'đã duyệt xong', 'comment': 'bình luận'}[ev];
-          notifier.show('${m['by']} $what', t.title, 'tasks');
+        final by = '${m['by'] ?? ''}';
+        switch (m['event']) {
+          case 'assigned' when t.assigneeId == myId && t.creatorId != myId:
+            Sfx.play('dm');
+            toast('$by giao việc cho bạn: ${t.title}', 6000);
+            notify('Việc mới', '$by: ${t.title}', 'tasks');
+          case 'submitted' when t.assigneeId != myId:
+            Sfx.play('dm');
+            toast('$by đã nộp "${t.title}", chờ bạn duyệt', 6000);
+          case 'returned' when t.assigneeId == myId:
+            Sfx.play('error', force: true);
+            toast('$by trả lại "${t.title}": ${t.reviewNote}', 7000);
+          case 'done' when t.assigneeId == myId:
+            Sfx.play('success', force: true);
+            toast('"${t.title}" đã được duyệt · +${m['score']} điểm', 6000);
+          case 'comment':
+            toast('$by bình luận ở "${t.title}"');
         }
       case 'join-requests':
         if (m['count'] is int) boot['hrPending'] = m['count'];
         notifyListeners();
-      case 'requests' || 'calendar' || 'request-decided':
+      case 'requests':
         loadBadges();
+        // đang mở Đơn từ thì trang tự báo (theo thẻ đang xem)
+        if (section != 'requests' && m['userId'] is int && m['userId'] != myId && m['typeName'] != null) {
+          toast('${userById(m['userId'] as int).name} gửi đơn ${m['typeName']}, chờ bạn duyệt');
+          Sfx.play('dm');
+        }
+      case 'request-decided':
+        loadBadges();
+        final note = '${m['note'] ?? ''}';
+        Sfx.play(m['approve'] == true ? 'success' : 'error', force: true);
+        toast('${m['by']} đã ${m['approve'] == true ? 'DUYỆT' : 'TỪ CHỐI'} đơn ${m['typeName']} của bạn${note.isNotEmpty ? ': $note' : ''}', 7000);
+      case 'calendar':
+        loadBadges();
+        loadUpcoming();
+      case 'news':
+        toast('NeoBusiness vừa có cập nhật mới');
+        Sfx.play('success');
+      case 'team-alert':
+        Sfx.play('remind', force: true);
+        toast('⚠ ${m['by']} vừa mở truy cập khẩn cấp vào nhóm ${m['team']} (${m['hours']} giờ). Lý do: ${m['reason']}', 9000);
+        notify('Truy cập khẩn cấp: ${m['team']}', '${m['by']} · ${m['reason']}', 'chat');
+      case 'billing':
+        Sfx.play('dm');
+        toast('${m['company']} vừa tạo đơn thanh toán ${vnd((m['amount'] ?? 0) as num)}. Xem ở Quản lý nền tảng.', 7000);
+      case 'job-apply':
+        toast('${m['name']} ứng tuyển ${m['title']}', 5000);
+        Sfx.play('remind');
+      case 'job-decided':
+        toast(m['accepted'] == true ? '${m['company'] ?? 'Công ty'} nhận hồ sơ ${m['title'] ?? ''}' : 'Kết quả ứng tuyển ${m['title'] ?? ''}: chưa phù hợp', 6000);
+      case 'join-decided':
+        toast(m['approve'] == true ? 'Bạn đã được nhận vào ${m['company'] ?? 'công ty'}' : 'Yêu cầu vào ${m['company'] ?? 'công ty'} chưa được duyệt', 6000);
+        if (m['approve'] == true) {
+          Sfx.play('success');
+          refresh();
+        }
+      case 'points':
+        final d = m['delta'];
+        if (d is num && d != 0) toast('${d > 0 ? '+' : ''}$d điểm đóng góp: ${m['reason']}', 5000);
+      case 'error':
+        toast('${m['error']}');
       case 'refresh':
         loadBootstrap();
     }
@@ -562,8 +662,10 @@ class Store extends ChangeNotifier {
   @override
   void dispose() {
     _taskReload?.cancel();
+    _remindT?.cancel();
     _closeWs();
     _events.close();
+    _toasts.close();
     super.dispose();
   }
 }

@@ -145,9 +145,7 @@ class _RequestsPageState extends State<RequestsPage> {
         _load();
         if (!['inbox', 'me'].contains(_tab) && m['userId'] != s.myId && m['typeName'] != null) _toast('${s.userById(m['userId'] as int).name} gửi đơn ${m['typeName']}, chờ bạn duyệt');
       case 'request-decided':
-        final note = '${m['note'] ?? ''}';
-        _toast('${m['by']} đã ${m['approve'] == true ? 'DUYỆT' : 'TỪ CHỐI'} đơn ${m['typeName']} của bạn${note.isNotEmpty ? ': $note' : ''}', 7000);
-        _load();
+        _load(); // câu báo do Store hiện chung toàn app
     }
   }
 

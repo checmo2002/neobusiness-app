@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../store.dart';
@@ -24,6 +25,7 @@ import 'tasks.dart';
 import 'voice.dart';
 import 'common.dart';
 import 'profile.dart';
+import 'scan.dart';
 
 /// Các mục của app, theo đúng quy tắc hiện mục của web (renderRail / MORE_VIEWS).
 List<(String, String, IconData)> visibleSections(Store s) {
@@ -69,6 +71,15 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    void search() => showDialog(context: context, builder: (_) => SearchDialog(store));
+    // Ctrl+K (Cmd+K trên Mac) mở tìm tin nhắn ở mọi mục, như web
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.keyK, control: true): search, const SingleActivator(LogicalKeyboardKey.keyK, meta: true): search},
+      child: Focus(autofocus: true, child: _layout()),
+    );
+  }
+
+  Widget _layout() {
     return LayoutBuilder(builder: (context, c) {
       final wide = c.maxWidth >= 760;
       final n = context.neo;
@@ -705,7 +716,7 @@ class MembersPane extends StatelessWidget {
   }
 }
 
-/// Dán link mời (/join/…) hoặc link/mã đăng nhập QR (/ql/…) khi đã ở trong công ty; app chưa nhận deep link của hệ điều hành.
+/// Dán (hoặc quét trên điện thoại) link mời (/join/…) hay link/mã đăng nhập QR (/ql/…) khi đã ở trong công ty.
 Future<void> pasteLink(BuildContext context, Store store) async {
   final c = TextEditingController();
   final v = await showDialog<String>(
@@ -714,12 +725,7 @@ Future<void> pasteLink(BuildContext context, Store store) async {
       title: const Text('Dán link mời hoặc mã QR'),
       content: SizedBox(
         width: 420,
-        child: TextField(
-          controller: c,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'https://…/join/… hoặc https://…/ql/…'),
-          onSubmitted: (x) => Navigator.pop(d, x),
-        ),
+        child: linkField(d, c, const InputDecoration(hintText: 'https://…/join/… hoặc https://…/ql/…')),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(d), child: const Text('Huỷ')),

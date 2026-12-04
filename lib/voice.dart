@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'sfx.dart';
 import 'store.dart';
 
 /// Mức chất lượng chia sẻ màn hình, giống web: 720p / 1080p / 2K × 15 / 30 / 60 hình/giây.
@@ -44,9 +45,15 @@ class Peer {
 
 /// Phòng thoại: WebRTC mesh, máy chủ chỉ chuyển tín hiệu qua WebSocket /ws (cùng giao thức với web).
 class Voice extends ChangeNotifier {
+  /// Bản đang chạy của app, để màn chat / cài đặt gọi tới mà không phải truyền qua mọi lớp.
+  static Voice? current;
+
   Voice(this.store) {
+    current = this;
     _sub = store.events.listen(_onEvent);
     store.addListener(_onStore);
+    Sfx.deafened = () => deafened;
+    Sfx.inCall = () => chId != null;
     _seedRosters();
     SharedPreferences.getInstance().then((p) {
       _prefs = p;
@@ -241,6 +248,7 @@ class Voice extends ChangeNotifier {
       muted = !muted;
     }
     _changed();
+    Sfx.play(muted ? 'mute' : 'unmute');
   }
 
   void toggleDeafen() {
@@ -252,6 +260,7 @@ class Voice extends ChangeNotifier {
       muted = _preDeafMuted;
     }
     _changed();
+    Sfx.play(deafened ? 'deafen' : 'undeafen');
   }
 
   void _changed() {
@@ -271,11 +280,16 @@ class Voice extends ChangeNotifier {
     return 'Không mở được micro: $s';
   }
 
+  bool _on(String k) => _prefs?.getBool(k) ?? true;
+
+  /// "Lật ảnh của tôi như soi gương" (Cài đặt > Giọng nói và video).
+  bool get mirrorSelf => _on('voice.mirror');
+
   Map<String, dynamic> _micConstraints() => {
     'audio': {
-      'echoCancellation': true,
-      'noiseSuppression': true,
-      'autoGainControl': true,
+      'echoCancellation': _on('voice.ec'),
+      'noiseSuppression': _on('voice.ai') || _on('voice.ns'), // app chưa có lọc ồn AI: bật AI thì dùng khử ồn của máy, như Cài đặt
+      'autoGainControl': _on('voice.agc'),
       if (_prefs?.getString('voice.mic') != null) 'deviceId': _prefs!.getString('voice.mic'),
     },
     'video': false,
@@ -326,6 +340,10 @@ class Voice extends ChangeNotifier {
 
   Future<void> leave({bool notify = true, String? reason}) async {
     if (chId == null) return;
+    if (callOut != null) {
+      store.wsSend({'type': 'call-cancel', 'threadId': callOut});
+      _endOut();
+    }
     if (notify) store.wsSend({'type': 'voice-leave'});
     for (final uid in peers.keys.toList()) {
       await _closePeer(uid);
@@ -353,6 +371,7 @@ class Voice extends ChangeNotifier {
     sstat.clear();
     _chains.clear();
     _volSet.clear();
+    Sfx.play('leave');
     if (reason != null) toast(reason);
     notifyListeners();
   }
@@ -372,6 +391,7 @@ class Voice extends ChangeNotifier {
 
   void _onStore() {
     _seedRosters();
+    if (store.phase != Phase.ready && incoming != null) _closeIncoming();
     if (store.phase != Phase.ready && chId != null) {
       leave(notify: false);
       return;
@@ -392,19 +412,111 @@ class Voice extends ChangeNotifier {
 
   String _name(dynamic uid) => uid is int ? store.userById(uid).name : 'Người chủ trì';
 
+  // ---- gọi 1-1 trong tin nhắn riêng: dùng chung phòng thoại, phòng riêng 'dm:<id>' (giống web CALL)
+  int? callOut; // đang đổ chuông gọi đi: mã cuộc trò chuyện
+  Map<String, dynamic>? incoming; // cuộc gọi đến đang đổ chuông: {threadId, from, video}
+  Timer? _ring, _outT, _incT;
+  @visibleForTesting
+  static Duration ringFor = const Duration(seconds: 35); // đổ chuông tối đa, như web
+
+  void _ringLoop(String kind) {
+    _ring?.cancel();
+    Sfx.play(kind, force: true);
+    _ring = Timer.periodic(const Duration(milliseconds: 2600), (_) => Sfx.play(kind, force: true));
+  }
+
+  void _endOut() {
+    callOut = null;
+    _outT?.cancel();
+    _ring?.cancel();
+  }
+
+  /// Tên người bên kia của cuộc gọi.
+  String callerName(Map m) => store.dmOf('d:${m['threadId']}')?.other['name'] as String? ?? store.userById(m['from'] as int).name;
+
+  /// Gọi (hoặc vào lại) cuộc gọi trong tin nhắn riêng. [joinOnly]: nghe máy / tham gia, không đổ chuông.
+  Future<void> startCall(int threadId, {bool video = false, bool joinOnly = false}) async {
+    if (store.dmOf('d:$threadId') == null) await store.loadDms();
+    final t = store.dmOf('d:$threadId');
+    if (t == null) return;
+    if (!t.canSend) return toast('Hai người không còn cùng công ty');
+    final room = 'dm:$threadId';
+    await join(room, withCam: video);
+    if (chId != room || joinOnly || rosterOf(room).any((r) => r['userId'] != myId)) return;
+    callOut = threadId;
+    store.wsSend({'type': 'call-ring', 'threadId': threadId, 'video': video});
+    _ringLoop('peer');
+    _outT = Timer(ringFor, () {
+      if (callOut == threadId) leave(reason: '${t.other['name']} không trả lời'); // leave() gửi call-cancel
+    });
+    notifyListeners();
+  }
+
+  void _incoming(Map<String, dynamic> m) {
+    if (incoming != null) return; // đang có cuộc gọi đến khác: bỏ qua như web
+    if (store.dmOf('d:${m['threadId']}') == null) store.loadDms();
+    incoming = m;
+    _ringLoop('remind');
+    final name = callerName(m);
+    store.notify('$name đang gọi', m['video'] == true ? 'Cuộc gọi video' : 'Cuộc gọi thoại', 'd:${m['threadId']}');
+    _incT = Timer(ringFor, () {
+      if (!identical(incoming, m)) return;
+      _closeIncoming();
+      toast('Cuộc gọi nhỡ từ $name');
+    });
+    notifyListeners();
+  }
+
+  void _closeIncoming() {
+    _ring?.cancel();
+    _incT?.cancel();
+    incoming = null;
+    notifyListeners();
+  }
+
+  /// Trả lời cuộc gọi đến: 'no' (từ chối) | 'audio' | 'video'.
+  Future<void> answer(String how) async {
+    final m = incoming;
+    if (m == null) return;
+    _closeIncoming();
+    final id = m['threadId'] as int;
+    if (how == 'no') return store.wsSend({'type': 'call-decline', 'threadId': id});
+    await startCall(id, video: how == 'video', joinOnly: true);
+  }
+
   void _onEvent(Map<String, dynamic> m) {
     final type = m['type'];
+    switch (type) {
+      case 'call-incoming':
+        return _incoming(m);
+      case 'call-cancelled' when incoming != null && incoming!['threadId'] == m['threadId']:
+        _closeIncoming();
+        return toast('Cuộc gọi nhỡ từ ${store.userById(m['from'] as int).name}');
+      case 'call-declined' when callOut != null && callOut == m['threadId']:
+        _endOut();
+        leave(reason: '${callerName(m)} đã từ chối cuộc gọi');
+        return;
+    }
     if (type is! String || !type.startsWith('voice-')) return;
     switch (type) {
       case 'voice-state':
         final id = '${m['channelId']}';
+        final prev = rosterOf(id).map((r) => r['userId']).toSet();
         rosters[id] = ((m['members'] ?? []) as List).cast<Map>().map((x) => x.cast<String, dynamic>()).toList();
+        if (callOut != null && id == 'dm:$callOut' && rosters[id]!.any((r) => r['userId'] != myId)) _endOut(); // bên kia đã nghe
         cfgs[id] = ((m['cfg'] ?? {}) as Map).cast<String, dynamic>();
         if (id == '$chId') {
           final ids = rosters[id]!.map((r) => r['userId']).toList();
           if (confirmed && !ids.contains(myId)) {
             leave(notify: false, reason: 'Đã rời phòng thoại do mất kết nối');
             return;
+          }
+          if (confirmed) {
+            if (ids.any((i) => i != myId && !prev.contains(i))) {
+              Sfx.play('peer');
+            } else if (prev.any((i) => i != myId && !ids.contains(i))) {
+              Sfx.play('peerLeft');
+            }
           }
           _applyMute();
           if (!amSpeaker && screen != null) stopScreen();
@@ -416,13 +528,16 @@ class Voice extends ChangeNotifier {
           case 'allow':
             muted = false;
             _savePrefs();
+            Sfx.play('success');
             toast('$by đã cho phép bạn phát biểu. Mic đã bật.');
           case 'revoke':
             muted = true;
             if (screen != null) stopScreen();
+            Sfx.play('peerLeft');
             toast('$by đã mời bạn về chế độ nghe');
           case 'mute':
             muted = true;
+            Sfx.play('mute', force: true);
             toast('$by đã tắt mic của bạn');
           case 'deny':
             toast('$by chưa cho phát biểu lúc này');
@@ -434,12 +549,14 @@ class Voice extends ChangeNotifier {
         sendState();
         notifyListeners();
       case 'voice-hand-up':
+        Sfx.play('peer');
         toast('${_name(m['userId'])} đang giơ tay xin phát biểu');
       case 'voice-error-soft':
         toast('${m['error']}');
       case 'voice-joined':
         if ('${m['channelId']}' != '$chId') return;
         confirmed = true;
+        Sfx.play('join', ifPref: 'voice.joinTone');
         for (final uid in ((m['peers'] ?? []) as List).cast<int>()) {
           if (!peers.containsKey(uid)) _serial(uid, () async => _makePeer(uid));
         }
@@ -655,6 +772,7 @@ class Voice extends ChangeNotifier {
     }
     sendState();
     notifyListeners();
+    Sfx.play('unmute');
   }
 
   Future<void> stopCam() async {
@@ -674,6 +792,7 @@ class Voice extends ChangeNotifier {
     await _dropRenderer('cam$myId');
     sendState();
     notifyListeners();
+    Sfx.play('mute');
   }
 
   // ---- chia sẻ màn hình
@@ -758,6 +877,7 @@ class Voice extends ChangeNotifier {
     }
     sendState();
     notifyListeners();
+    Sfx.play('screen');
   }
 
   Future<void> changeScreenQuality(ShareQ q) async {
@@ -818,12 +938,14 @@ class Voice extends ChangeNotifier {
     await _dropRenderer('scr$myId');
     sendState();
     notifyListeners();
+    Sfx.play('screenOff');
   }
 
   // ---- phòng họp: giơ tay, điều hành
   void raiseHand() {
     final up = ((member(myId)?['hand'] ?? 0) as num) == 0;
     store.wsSend({'type': 'voice-hand', 'up': up});
+    Sfx.play(up ? 'peer' : 'peerLeft');
     if (up) toast('Đã giơ tay. Chờ người chủ trì cho phép phát biểu.');
   }
 
@@ -1004,6 +1126,8 @@ class Voice extends ChangeNotifier {
   @override
   void dispose() {
     leave();
+    _ring?.cancel();
+    _incT?.cancel();
     _disposed = true;
     _sub?.cancel();
     store.removeListener(_onStore);

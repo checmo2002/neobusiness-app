@@ -22,23 +22,178 @@ class VoiceToasts extends StatefulWidget {
 }
 
 class _VoiceToastsState extends State<VoiceToasts> {
-  StreamSubscription<String>? _sub;
+  final _subs = <StreamSubscription>[];
+  OverlayEntry? _call;
+  Voice get v => widget.voice;
+
+  void _snack(String m, [int ms = 4000]) {
+    if (mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(m), duration: Duration(milliseconds: ms)));
+  }
+
   @override
   void initState() {
     super.initState();
-    _sub = widget.voice.messages.listen((m) {
-      if (mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(m)));
-    });
+    _subs
+      ..add(v.messages.listen(_snack))
+      ..add(v.store.toasts.listen((t) => _snack(t.$1, t.$2))); // câu báo chung: việc, đơn, tuyển dụng, nhắc lịch…
+    v.addListener(_syncCall);
+  }
+
+  /// Hộp cuộc gọi đến nằm trên mọi màn hình (lớp phủ gốc), như callbox của web.
+  void _syncCall() {
+    if (v.incoming == null) {
+      _call?.remove();
+      _call = null;
+    } else if (_call == null && mounted) {
+      _call = OverlayEntry(builder: (_) => IncomingCallBox(v, onAnswer: _answer));
+      Overlay.of(context, rootOverlay: true).insert(_call!);
+    }
+  }
+
+  Future<void> _answer(String how) async {
+    final id = v.incoming?['threadId'];
+    await v.answer(how);
+    if (how != 'no' && mounted && v.chId == 'dm:$id') openVoiceStage(context, v.store, v, 'dm:$id');
   }
 
   @override
   void dispose() {
-    _sub?.cancel();
+    for (final s in _subs) {
+      s.cancel();
+    }
+    v.removeListener(_syncCall);
+    _call?.remove();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// Mở màn hình phòng thoại / cuộc gọi: máy tính trong mục, điện thoại một trang riêng (như home.dart).
+void openVoiceStage(BuildContext context, Store store, Voice voice, Object id) {
+  voice.open(id);
+  if (MediaQuery.sizeOf(context).width >= 760) {
+    store.go('voice');
+  } else {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(body: SafeArea(child: VoiceStage(store, voice, showBack: true)))));
+  }
+}
+
+/// Gọi trong tin nhắn riêng rồi mở màn hình cuộc gọi. [joinOnly]: tham gia cuộc gọi đang có, không đổ chuông.
+Future<void> callFromUi(BuildContext context, Store store, Voice voice, int threadId, {bool video = false, bool joinOnly = false}) async {
+  await voice.startCall(threadId, video: video, joinOnly: joinOnly);
+  if (context.mounted && voice.chId == 'dm:$threadId') openVoiceStage(context, store, voice, 'dm:$threadId');
+}
+
+/// Nút "Gọi thoại" / "Gọi video" ở đầu cuộc trò chuyện riêng (web: renderDm).
+class CallButtons extends StatelessWidget {
+  const CallButtons(this.store, this.voice, this.threadId, {super.key});
+  final Store store;
+  final Voice voice;
+  final int threadId;
+  @override
+  Widget build(BuildContext context) {
+    final t = store.dmOf('d:$threadId');
+    if (t == null || !t.canSend) return const SizedBox.shrink();
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      IconButton(tooltip: 'Gọi thoại', onPressed: () => callFromUi(context, store, voice, threadId), icon: const Icon(Icons.call_outlined)),
+      IconButton(tooltip: 'Gọi video', onPressed: () => callFromUi(context, store, voice, threadId, video: true), icon: const Icon(Icons.videocam_outlined)),
+    ]);
+  }
+}
+
+/// Dải "đang trong cuộc gọi" dưới đầu cuộc trò chuyện riêng (web: .callbar).
+class DmCallBar extends StatelessWidget {
+  const DmCallBar(this.store, this.voice, this.threadId, {super.key});
+  final Store store;
+  final Voice voice;
+  final int threadId;
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: voice,
+      builder: (context, _) {
+        final room = 'dm:$threadId';
+        if (voice.rosterOf(room).isEmpty) return const SizedBox.shrink();
+        final n = context.neo;
+        final inCall = voice.chId == room;
+        return Container(
+          margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(color: n.good.withValues(alpha: .14), borderRadius: BorderRadius.circular(12)),
+          child: Row(children: [
+            Icon(Icons.call, size: 16, color: n.good),
+            const SizedBox(width: 10),
+            Expanded(child: Text(inCall ? 'Bạn đang trong cuộc gọi' : '${voice.nameOf(room)} đang chờ trong cuộc gọi', style: TextStyle(color: n.good, fontWeight: FontWeight.w700, fontSize: 14))),
+            FilledButton(
+              onPressed: () => inCall ? openVoiceStage(context, store, voice, room) : callFromUi(context, store, voice, threadId, joinOnly: true),
+              child: Text(inCall ? 'Mở cuộc gọi' : 'Tham gia'),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+/// Hộp cuộc gọi đến: ảnh, tên, Từ chối / Nghe / Nghe bằng video (web: callbox).
+class IncomingCallBox extends StatelessWidget {
+  const IncomingCallBox(this.voice, {super.key, required this.onAnswer});
+  final Voice voice;
+  final void Function(String how) onAnswer;
+  @override
+  Widget build(BuildContext context) {
+    final m = voice.incoming;
+    if (m == null) return const SizedBox.shrink();
+    final n = context.neo;
+    final narrow = MediaQuery.sizeOf(context).width < 760;
+    final video = m['video'] == true;
+    final t = voice.store.dmOf('d:${m['threadId']}');
+    final u = t != null ? User(t.other) : voice.store.userById(m['from'] as int);
+    Widget btn(String how, IconData ic, Color c, String label) => Semantics(
+      button: true,
+      label: label,
+      child: Material(
+        color: c,
+        shape: const CircleBorder(),
+        child: InkWell(customBorder: const CircleBorder(), onTap: () => onAnswer(how), child: Padding(padding: const EdgeInsets.all(14), child: Icon(ic, color: Colors.white, size: 22))),
+      ),
+    );
+    return Positioned(
+      right: narrow ? 12 : 24,
+      left: narrow ? 12 : null,
+      bottom: narrow ? 76 : 24,
+      width: narrow ? null : 300,
+      child: Material(
+        color: n.card,
+        elevation: 16,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: n.line)),
+        child: Semantics(
+          label: 'Cuộc gọi đến',
+          liveRegion: true,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              DecoratedBox(
+                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: n.good, width: 3)),
+                child: Padding(padding: const EdgeInsets.all(3), child: Avatar(voice.store, u, size: 76)),
+              ),
+              const SizedBox(height: 10),
+              Text(u.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800), textAlign: TextAlign.center),
+              Text('đang gọi ${video ? 'video' : 'thoại'} cho bạn…', style: TextStyle(color: n.mut)),
+              const SizedBox(height: 16),
+              Row(mainAxisAlignment: MainAxisAlignment.center, spacing: 18, children: [
+                btn('no', Icons.call_end, n.bad, 'Từ chối'),
+                btn('audio', Icons.call, n.good, 'Nghe'),
+                if (video) btn('video', Icons.videocam, n.good, 'Nghe bằng video'),
+              ]),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 IconData _roomIcon(Voice v, Object? id) => v.isMeeting(id) ? Icons.co_present_outlined : Icons.volume_up_outlined;
@@ -287,6 +442,37 @@ class _Lobby extends StatelessWidget {
     final roster = voice.rosterOf(id);
     final meet = voice.isMeeting(id);
     final host = voice.channel(id)?.j['canHost'] == true;
+    if (id case final String room) {
+      // cuộc gọi riêng chưa vào: giống web (đang chờ / đã kết thúc, gọi lại, gọi video, về tin nhắn)
+      final tid = int.parse(room.substring(3));
+      final t = store.dmOf('d:$tid');
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Avatar(store, t != null ? User(t.other) : User({'id': 0, 'name': voice.nameOf(id)}), size: 76),
+            const SizedBox(height: 14),
+            Text(voice.nameOf(id), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 22), textAlign: TextAlign.center),
+            const SizedBox(height: 6),
+            Text(roster.isNotEmpty ? 'Đang chờ trong cuộc gọi' : 'Cuộc gọi đã kết thúc', style: TextStyle(color: n.mut)),
+            const SizedBox(height: 20),
+            Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
+              FilledButton.icon(onPressed: () => voice.startCall(tid), icon: const Icon(Icons.call), label: Text(roster.isNotEmpty ? 'Tham gia' : 'Gọi lại')),
+              OutlinedButton.icon(onPressed: () => voice.startCall(tid, video: true), icon: const Icon(Icons.videocam_outlined), label: const Text('Gọi video')),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.of(context).maybePop();
+                  store.go('chat');
+                  store.open('d:$tid');
+                },
+                icon: const Icon(Icons.chat_bubble_outline),
+                label: const Text('Về tin nhắn'),
+              ),
+            ]),
+          ]),
+        ),
+      );
+    }
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -432,7 +618,7 @@ class _Tile extends StatelessWidget {
     return GestureDetector(
       onSecondaryTap: () => showVoiceUserMenu(context, store, v, uid),
       onLongPress: () => showVoiceUserMenu(context, store, v, uid),
-      onDoubleTap: camR == null ? null : () => _fullscreen(context, camR, mirror: mine),
+      onDoubleTap: camR == null ? null : () => _fullscreen(context, camR, mirror: mine && v.mirrorSelf),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         clipBehavior: Clip.antiAlias,
@@ -443,7 +629,7 @@ class _Tile extends StatelessWidget {
         ),
         child: Stack(fit: StackFit.expand, children: [
           if (camR != null)
-            RTCVideoView(camR, mirror: mine, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
+            RTCVideoView(camR, mirror: mine && v.mirrorSelf, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
           else
             Center(child: Avatar(store, u, size: compact ? 44 : 80)),
           Positioned(

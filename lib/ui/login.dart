@@ -6,10 +6,12 @@ import 'package:qr/qr.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
+import '../deeplink.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'common.dart';
 import 'personal.dart';
+import 'scan.dart';
 
 /// Lấy (loại, mã) từ link dán vào: `/join/mã-mời`, `/reset/mã-đặt-lại`, `/ql/mã-đăng-nhập-QR`, hoặc mã trần.
 /// Mã trần đoán theo độ dài máy chủ tạo: mời 8 ký tự, QR 16, đặt lại mật khẩu 43.
@@ -112,8 +114,9 @@ class AuthFrame extends StatelessWidget {
 /// đổi mật khẩu tạm, thiết lập máy chủ lần đầu. Giống renderLogin / renderSignup / renderForgot / renderReset /
 /// renderMustChange / renderSetup của web.
 class LoginScreen extends StatefulWidget {
-  const LoginScreen(this.store, {super.key});
+  const LoginScreen(this.store, {super.key, this.resetToken});
   final Store store;
+  final String? resetToken; // mở từ link đặt lại mật khẩu khi đã đăng nhập ([ResetPage])
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -137,19 +140,44 @@ class _LoginScreenState extends State<LoginScreen> {
   bool get _qrOn => !(Platform.isAndroid || Platform.isIOS); // mã QR để điện thoại quét: chỉ hiện trên máy tính
 
   @override
+  void initState() {
+    super.initState();
+    linkRequest.addListener(_onLink);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final t = widget.resetToken;
+      t != null ? _openReset(t) : _onLink(); // link nhận trước khi trang này hiện (mở app bằng link)
+    });
+  }
+
+  // Link hệ điều hành chuyển tới lúc chưa đăng nhập (xem DeepLinks).
+  void _onLink() {
+    final l = linkRequest.value;
+    if (l == null || widget.resetToken != null || !mounted) return;
+    linkRequest.value = null;
+    _openLink(l);
+  }
+
+  @override
   void dispose() {
+    linkRequest.removeListener(_onLink);
     for (final c in [_email, _pw, _pw2, _code, _name, _company, _setupName, _server]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  void _to(String v) => setState(() {
-    _view = v;
+  void _to(String v) {
+    if (widget.resetToken != null) {
+      Navigator.of(context).maybePop(); // màn đặt mật khẩu mở đè lên app: rời màn là đóng
+      return;
+    }
+    setState(() {
+      _view = v;
     _err = null;
-    _pw.clear();
-    _pw2.clear();
-  });
+      _pw.clear();
+      _pw2.clear();
+    });
+  }
 
   Future<void> _run(Future<void> Function() f) async {
     if (_busy) return;
@@ -228,6 +256,11 @@ class _LoginScreenState extends State<LoginScreen> {
     if (_pw.text != _pw2.text) throw ApiError(400, 'Hai mật khẩu chưa khớp');
     final r = await s.api.post('/api/reset', {'token': _resetToken, 'password': _pw.text}) as Map;
     final pw = _pw.text;
+    if (widget.resetToken != null && mounted) {
+      Navigator.of(context).pop();
+      await s.login('${r['email']}', pw).catchError((_) {}); // như web: đặt xong thì vào bằng tài khoản vừa đặt
+      return;
+    }
     _view = 'login';
     _email.text = '${r['email']}';
     try {
@@ -260,12 +293,7 @@ class _LoginScreenState extends State<LoginScreen> {
         title: const Text('Mở link NeoBusiness'),
         content: SizedBox(
           width: 420,
-          child: TextField(
-            controller: c,
-            autofocus: true,
-            decoration: const InputDecoration(labelText: 'Dán link mời hoặc link đặt lại mật khẩu', hintText: 'https://bexbusiness.xyz/join/…'),
-            onSubmitted: (v) => Navigator.pop(d, v),
-          ),
+          child: linkField(d, c, const InputDecoration(labelText: 'Dán link mời hoặc link đặt lại mật khẩu', hintText: 'https://bexbusiness.xyz/join/…')),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d), child: const Text('Huỷ')),
@@ -277,11 +305,15 @@ class _LoginScreenState extends State<LoginScreen> {
     if (text == null || !mounted) return;
     final p = parseLink(text);
     if (p == null) return setState(() => _err = 'Link chưa đúng. Link có dạng …/join/xxxxxx hoặc …/reset/xxxx');
+    await _openLink(p);
+  }
+
+  Future<void> _openLink((String, String) p) async {
     switch (p.$1) {
       case 'reset':
         await _openReset(p.$2);
       case 'ql':
-        setState(() => _err = 'Đây là mã đăng nhập cho máy khác. Đăng nhập app này trước, rồi bấm nút mã QR (Xác nhận đăng nhập bằng mã QR).');
+        setState(() => _err = 'Đây là mã đăng nhập cho máy khác. Đăng nhập app này trước, app sẽ hỏi bạn xác nhận cho máy kia.');
       default:
         final signup = await askJoin(context, s, p.$2);
         if (signup != null && mounted) _to(signup ? 'signup' : 'login');
@@ -587,6 +619,18 @@ class _LoginScreenState extends State<LoginScreen> {
     };
     return AuthFrame(store: s, side: qr ? QrLoginBox(s, key: ValueKey(s.api.baseUrl)) : null, child: body);
   }
+}
+
+/// Màn đặt lại mật khẩu mở từ link khi đang đăng nhập (renderReset của web chạy cả khi đã đăng nhập).
+class ResetPage extends StatelessWidget {
+  const ResetPage(this.store, this.token, {super.key});
+  final Store store;
+  final String token;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Đặt mật khẩu')),
+    body: LoginScreen(store, resetToken: token),
+  );
 }
 
 /// Chức vụ Ban lãnh đạo (POS_LEAD của web) cho người lập công ty.

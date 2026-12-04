@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -14,6 +15,7 @@ import '../api.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'drop.dart';
 
 const _maxFile = 50 * 1048576; // máy chủ nhận tối đa 50 MB mỗi tệp
 const _gb = 1073741824;
@@ -360,15 +362,17 @@ class _DrivePageState extends State<DrivePage> {
   Future<void> _pickUpload() async {
     if (!_canWrite) return _toast('Bạn không tải tệp lên kho này được');
     final picked = await FilePicker.pickFiles();
-    if (picked.isNotEmpty) await _upload(picked);
+    if (picked.isNotEmpty) await _upload([for (final f in picked) f.xFile]);
   }
 
-  Future<void> _upload(List<PlatformFile> picked) async {
+  /// Tải các tệp (chọn hoặc kéo thả vào) lên kho / thư mục đang mở (driveUpload của web).
+  Future<void> _upload(List<XFile> picked) async {
+    if (!_canWrite) return _toast('Bạn không tải tệp lên kho này được');
     final sc = _scope!;
     final fo = _folder;
-    final batch = <(_Up, PlatformFile)>[];
+    final batch = <(_Up, XFile)>[];
     for (final f in picked) {
-      final size = await f.length() ?? 0;
+      final size = await f.length();
       if (size > _maxFile) {
         _toast('"${f.name}" lớn hơn 50 MB');
         continue;
@@ -482,7 +486,7 @@ class _DrivePageState extends State<DrivePage> {
               children: [
                 header,
                 Divider(height: 1, color: n.line),
-                Expanded(child: body),
+                Expanded(child: DropZone(enabled: _canWrite, label: 'Thả tệp vào đây để tải lên', onFiles: _upload, child: body)),
               ],
             ),
             if (_ups.isNotEmpty)
@@ -830,7 +834,7 @@ class _DrivePageState extends State<DrivePage> {
         SizedBox(width: 104, child: size),
         const SizedBox(width: 10),
         SizedBox(
-          width: 150,
+          width: 164, // đủ 4 nút (tải, đổi tên, chuyển, xoá) cho tệp của mình
           child: Align(alignment: Alignment.centerRight, child: act),
         ),
       ],

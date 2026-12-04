@@ -9,6 +9,7 @@ import 'common.dart';
 import 'jobs.dart';
 import 'login.dart';
 import 'platform.dart';
+import 'scan.dart';
 import 'settings.dart';
 
 /// Ảnh công ty (coFace của web): ảnh đại diện, không có thì chữ cái đầu.
@@ -137,7 +138,7 @@ class _JoinDialogState extends State<_JoinDialog> {
 }
 
 /// Điện thoại đã đăng nhập xác nhận cho máy tính đăng nhập bằng mã QR (pendingQrApprove của web).
-/// App chưa có camera: người dùng dán link /ql/… hoặc nhập mã hiện dưới mã QR.
+/// Nhận link /ql/…, mã ghi dưới mã QR, hoặc nội dung quét bằng camera (điện thoại).
 Future<void> approveQrLogin(BuildContext context, Store s, String idOrLink) async {
   final p = parseLink(idOrLink);
   final id = p != null && p.$1 == 'ql' ? p.$2 : idOrLink.trim();
@@ -186,7 +187,7 @@ Future<void> approveQrLogin(BuildContext context, Store s, String idOrLink) asyn
   }
 }
 
-/// Hộp nhập link / mã đăng nhập QR rồi xác nhận (app chưa quét camera).
+/// Hộp nhập link / mã đăng nhập QR rồi xác nhận; điện thoại có thêm nút "Quét mã".
 Future<void> askQrApprove(BuildContext context, Store s) async {
   final c = TextEditingController();
   final v = await showDialog<String>(
@@ -195,12 +196,7 @@ Future<void> askQrApprove(BuildContext context, Store s) async {
       title: const Text('Xác nhận đăng nhập bằng mã QR'),
       content: SizedBox(
         width: 420,
-        child: TextField(
-          controller: c,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Link quét được hoặc mã ghi dưới mã QR', hintText: 'https://…/ql/…'),
-          onSubmitted: (x) => Navigator.pop(d, x),
-        ),
+        child: linkField(d, c, const InputDecoration(labelText: 'Link quét được hoặc mã ghi dưới mã QR', hintText: 'https://…/ql/…')),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(d), child: const Text('Huỷ')),

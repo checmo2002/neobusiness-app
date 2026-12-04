@@ -3,7 +3,11 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  app_links
+  audioplayers_windows
+  desktop_drop
   flutter_webrtc
+  pasteboard
   url_launcher_windows
 )
 

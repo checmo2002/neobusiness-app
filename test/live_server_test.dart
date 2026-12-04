@@ -41,6 +41,7 @@ void main() {
     final b = Store(Api(prefs), notifier: bn);
     await b.login(env['NEO_EMAIL2']!, env['NEO_PW2']!);
     await until(() => b.live, 'B nối WebSocket');
+    b.focused = false; // như web: thông báo hệ thống chỉ khi cửa sổ app không được xem
 
     // kênh chung: A gửi, B thấy ngay
     final ch = a.conv!;
