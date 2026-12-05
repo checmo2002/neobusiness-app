@@ -1,5 +1,8 @@
 // NEO_SERVER=http://127.0.0.1:4020 flutter test test/golden/acct_parity_test.dart [--name …] → build/shots/acct-app-*.png
 // So với build/shots/acct-web-*.png (tool/web_shot_auth.mjs cho trang chưa đăng nhập, tool/web_shot.mjs cho trang trong app).
+@Tags(['parity']) // cần máy chủ thử (NEO_SERVER); CI bỏ qua bằng --exclude-tags parity
+library;
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

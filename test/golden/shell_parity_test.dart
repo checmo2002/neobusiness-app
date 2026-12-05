@@ -1,5 +1,8 @@
 // Khung app (thanh tiêu đề, cột trái, cột kênh, thẻ cá nhân, thành viên, thanh dưới điện thoại) so với web.
 // NEO_SERVER=http://127.0.0.1:4016 flutter test test/golden/shell_parity_test.dart → build/shots/shell-app-*.png
+@Tags(['parity']) // cần máy chủ thử (NEO_SERVER); CI bỏ qua bằng --exclude-tags parity
+library;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:neobusiness/theme.dart';

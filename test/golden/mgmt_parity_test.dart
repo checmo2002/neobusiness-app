@@ -1,5 +1,8 @@
 // NEO_SERVER=http://127.0.0.1:4019 flutter test test/golden/mgmt_parity_test.dart → build/shots/mgmt-app-*.png
 // MGMT_ONLY=tasks,calendar  MGMT_SIZE=390x844  MGMT_THEME=light  MGMT_USER=tranthithuha  MGMT_TAG=x
+@Tags(['parity']) // cần máy chủ thử (NEO_SERVER); CI bỏ qua bằng --exclude-tags parity
+library;
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

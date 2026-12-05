@@ -1,5 +1,8 @@
 // NEO_SERVER=http://127.0.0.1:4018 flutter test test/golden/daily_parity_test.dart → build/shots/daily-app-*.png
 // DAILY_ONLY=tasks,calendar  DAILY_SIZE=390x844  DAILY_THEME=light  DAILY_USER=tranthithuha  DAILY_TAG=x
+@Tags(['parity']) // cần máy chủ thử (NEO_SERVER); CI bỏ qua bằng --exclude-tags parity
+library;
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

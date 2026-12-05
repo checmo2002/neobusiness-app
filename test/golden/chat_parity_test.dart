@@ -1,5 +1,8 @@
 // NEO_SERVER=http://127.0.0.1:4017 flutter test test/golden/chat_parity_test.dart → build/shots/chat-app-*.png
 // CHAT_SHOTS=ch,empty,dm,phone,voice chọn ảnh cần chụp (mặc định: tất cả).
+@Tags(['parity']) // cần máy chủ thử (NEO_SERVER); CI bỏ qua bằng --exclude-tags parity
+library;
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
