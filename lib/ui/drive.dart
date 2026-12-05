@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -15,11 +16,13 @@ import '../api.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'daily_kit.dart';
+import 'icon_paths.dart';
+import 'icons.dart';
 import 'drop.dart';
 
 const _maxFile = 50 * 1048576; // máy chủ nhận tối đa 50 MB mỗi tệp
 const _gb = 1073741824;
-const _warn = Color(0xFFF5B84A);
 
 /// Dung lượng gọn như web: 512 B, 12 KB, 3.4 MB.
 String driveSize(num n) => n < 1024
@@ -87,24 +90,6 @@ Future<Map<String, dynamic>> uploadDriveFile(Api api, String scope, int? folder,
 }
 
 Color _hex(Object? s, Color fallback) => s is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(s) ? Color(int.parse('FF${s.substring(1)}', radix: 16)) : fallback;
-
-// Tên biểu tượng của web (phòng ban / nhóm) -> biểu tượng Material
-const _icons = {
-  'users': Icons.groups_outlined,
-  'star': Icons.star_outline,
-  'rocket': Icons.rocket_launch_outlined,
-  'bolt': Icons.bolt,
-  'lock': Icons.lock_outline,
-  'chart': Icons.bar_chart,
-  'briefcase': Icons.work_outline,
-  'heart': Icons.favorite_border,
-  'code': Icons.code,
-  'flag': Icons.flag_outlined,
-  'megaphone': Icons.campaign_outlined,
-  'coin': Icons.paid_outlined,
-  'crown': Icons.workspace_premium_outlined,
-  'globe': Icons.public,
-};
 
 String _day(int ms) {
   final t = DateTime.fromMillisecondsSinceEpoch(ms);
@@ -208,6 +193,7 @@ class _DrivePageState extends State<DrivePage> {
   void dispose() {
     _sub?.cancel();
     _debounce?.cancel();
+    _sureT?.cancel();
     _qc.dispose();
     super.dispose();
   }
@@ -276,10 +262,10 @@ class _DrivePageState extends State<DrivePage> {
     _loadDrive();
   }
 
-  Future<T?> _dialog<T>(WidgetBuilder b) async {
+  Future<T?> _dialog<T>(Future<T?> Function() open) async {
     _modal++;
     try {
-      return await showDialog<T>(context: context, builder: b);
+      return await open();
     } finally {
       _modal--;
     }
@@ -295,7 +281,7 @@ class _DrivePageState extends State<DrivePage> {
 
   // ---------------------------------------------------------------- thao tác
   Future<void> _mkdir() async {
-    final name = await _dialog<String>((_) => _AskText('Thư mục mới', 'Tên thư mục', '', icon: Icons.create_new_folder_outlined, ok: 'Tạo'));
+    final name = await _dialog<String>(() => askText(context, title: 'Thư mục mới', icon: 'folderPlus', label: 'Tên thư mục', ok: 'Tạo'));
     if (name == null) return;
     await _call(() async {
       await s.api.post('/api/drive/folders', {'scope': _scope, 'parentId': _folder, 'name': name});
@@ -304,7 +290,7 @@ class _DrivePageState extends State<DrivePage> {
   }
 
   Future<void> _renameFile(Map f) async {
-    final name = await _dialog<String>((_) => _AskText('Đổi tên tệp', 'Tên mới', f['name'] as String, icon: Icons.edit_outlined, keepExt: true));
+    final name = await _dialog<String>(() => askText(context, title: 'Đổi tên tệp', icon: 'edit', label: 'Tên mới', value: f['name'] as String, keepExt: true));
     if (name == null || name == f['name']) return;
     await _call(() async {
       await s.api.post('/api/drive/files/${f['id']}/rename', {'name': name});
@@ -313,7 +299,7 @@ class _DrivePageState extends State<DrivePage> {
   }
 
   Future<void> _renameFolder(Map f) async {
-    final name = await _dialog<String>((_) => _AskText('Đổi tên thư mục', 'Tên mới', f['name'] as String, icon: Icons.edit_outlined));
+    final name = await _dialog<String>(() => askText(context, title: 'Đổi tên thư mục', icon: 'edit', label: 'Tên mới', value: f['name'] as String));
     if (name == null || name == f['name']) return;
     await _call(() async {
       await s.api.post('/api/drive/folders/${f['id']}/rename', {'name': name});
@@ -321,23 +307,21 @@ class _DrivePageState extends State<DrivePage> {
     });
   }
 
+  // Xoá bấm hai lần như web: lần đầu nút đỏ lên + câu nhắc, 3 giây không bấm lại thì thôi.
+  String? _sure;
+  Timer? _sureT;
   Future<void> _delete(Map f, {required bool folder}) async {
-    final n = context.neo;
-    final ok = await _dialog<bool>(
-      (c) => AlertDialog(
-        title: Text(folder ? 'Xoá thư mục "${f['name']}"?' : 'Xoá tệp "${f['name']}"?'),
-        content: Text(folder ? 'Thư mục và mọi tệp bên trong sẽ bị xoá.' : 'Tệp sẽ bị xoá vĩnh viễn.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Huỷ')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: n.bad),
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Xoá'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
+    final key = '${folder ? 'd' : 'f'}${f['id']}';
+    if (_sure != key) {
+      setState(() => _sure = key);
+      _toast(folder ? 'Bấm lần nữa để xoá thư mục và mọi tệp bên trong' : 'Bấm lần nữa để xoá tệp vĩnh viễn');
+      _sureT?.cancel();
+      _sureT = Timer(const Duration(seconds: 3), () {
+        if (mounted) setState(() => _sure = null);
+      });
+      return;
+    }
+    setState(() => _sure = null);
     await _call(() async {
       final r = await s.api.post(folder ? '/api/drive/folders/${f['id']}/delete' : '/api/drive/files/${f['id']}/delete') as Map;
       final cnt = (r['files'] ?? 0) as int;
@@ -350,7 +334,12 @@ class _DrivePageState extends State<DrivePage> {
   Future<void> _move(Map f) async {
     final all = ((_data?['allFolders'] ?? []) as List).cast<Map<String, dynamic>>();
     // -1 = thư mục gốc (null là đóng hộp thoại)
-    final to = await _dialog<int>((_) => _MoveDialog(file: f, rootName: (_rootOf(_scope)?['name'] ?? '') as String, all: all));
+    final to = await _dialog<int>(
+      () => showWebModal<int>(
+        context,
+        builder: (_) => _MoveDialog(file: f, rootName: (_rootOf(_scope)?['name'] ?? '') as String, all: all),
+      ),
+    );
     if (to == null) return;
     await _call(() async {
       await s.api.post('/api/drive/files/${f['id']}/move', {'folderId': to < 0 ? null : to});
@@ -407,139 +396,124 @@ class _DrivePageState extends State<DrivePage> {
     final list = ((_data?['files'] ?? []) as List).cast<Map<String, dynamic>>();
     final i = list.indexWhere((x) => x['id'] == f['id']);
     if (i < 0) return;
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => _Preview(s, list, i)));
+    Navigator.of(context).push(
+      PageRouteBuilder(
+        opaque: false,
+        pageBuilder: (_, _, _) => _Preview(s, list, i),
+        transitionsBuilder: (_, a, _, c) => FadeTransition(opacity: a, child: c),
+      ),
+    );
   }
 
   // ---------------------------------------------------------------- giao diện
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    return LayoutBuilder(
-      builder: (context, c) {
-        final wide = c.maxWidth >= 760;
-        final header = Padding(
-          padding: EdgeInsets.fromLTRB(wide ? 20 : 12, 14, 20, 10),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(color: n.acc.withValues(alpha: .14), borderRadius: BorderRadius.circular(10)),
-                child: Icon(Icons.folder_outlined, color: n.acc, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Kho file', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                    Text(
-                      'Tài liệu của công ty, phòng ban, nhóm và của riêng bạn',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: n.mut, fontSize: 13),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-        final Widget body;
-        if (_roots.isEmpty) {
-          body = Center(
-            child: _err != null ? Text(_err!, style: TextStyle(color: n.bad)) : const CircularProgressIndicator(),
-          );
-        } else if (wide) {
-          body = Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(width: 250, child: _side()),
-              VerticalDivider(width: 1, color: n.line),
-              Expanded(child: _main(true)),
-            ],
-          );
-        } else {
-          body = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: 52,
-                child: ScrollConfiguration(
-                  behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.all(8),
-                    children: [for (final r in _allRoots()) Padding(padding: const EdgeInsets.only(right: 6), child: _rootBtn(r, compact: true))],
-                  ),
-                ),
-              ),
-              Divider(height: 1, color: n.line),
-              Expanded(child: _main(false)),
-            ],
-          );
-        }
-        return Stack(
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                header,
-                Divider(height: 1, color: n.line),
-                Expanded(child: DropZone(enabled: _canWrite, label: 'Thả tệp vào đây để tải lên', onFiles: _upload, child: body)),
-              ],
-            ),
-            if (_ups.isNotEmpty)
-              Positioned(
-                right: wide ? 24 : 12,
-                left: wide ? null : 12,
-                bottom: wide ? 24 : 12,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: c.maxHeight * .5),
-                  child: SizedBox(width: wide ? 320 : null, child: _upsPanel()),
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-
-  List<Map<String, dynamic>> _allRoots() => [..._roots, _chatRoot];
-
-  Widget _side() {
-    final n = context.neo;
-    final u = _usage;
-    final groups = [('Công ty', 'company'), ('Phòng ban', 'dept'), ('Nhóm riêng tư', 'team'), ('Cá nhân', 'me'), ('Khác', 'chat')];
-    return ColoredBox(
-      color: n.side,
-      child: Column(
+    final phone = isPhone(context);
+    final Widget body;
+    if (_roots.isEmpty) {
+      body = webEmpty(context, _err ?? 'Đang tải…');
+    } else if (!phone) {
+      body = Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
-              children: [
-                for (final g in groups)
-                  if (_allRoots().any((r) => r['kind'] == g.$2)) ...[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
-                      child: Text(
-                        g.$1.toUpperCase(),
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .5, color: n.faint),
-                      ),
-                    ),
-                    for (final r in _allRoots().where((r) => r['kind'] == g.$2)) _rootBtn(r),
-                  ],
-              ],
+          Container(
+            width: 250,
+            decoration: BoxDecoration(
+              border: Border(right: BorderSide(color: n.line)),
+            ),
+            child: _side(),
+          ),
+          Expanded(child: _main(true)),
+        ],
+      );
+    } else {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: 54,
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: n.line)),
+            ),
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.all(8),
+                children: [for (final r in _allRoots()) Padding(padding: const EdgeInsets.only(right: 6), child: _rootBtn(r, compact: true))],
+              ),
             ),
           ),
-          if (u != null) Padding(padding: const EdgeInsets.fromLTRB(10, 0, 10, 14), child: _quota(u)),
+          Expanded(child: _main(false)),
+        ],
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, c) => Stack(
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TopBar(s, 'Kho file', sub: 'Tài liệu của công ty, phòng ban, nhóm và của riêng bạn', icon: 'folder'),
+              Expanded(
+                child: DropZone(enabled: _canWrite, label: 'Thả tệp vào đây để tải lên', onFiles: _upload, child: body),
+              ),
+            ],
+          ),
+          if (_ups.isNotEmpty)
+            Positioned(
+              right: phone ? 12 : 24,
+              left: phone ? 12 : null,
+              bottom: phone ? 12 : 24,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: c.maxHeight * .5),
+                child: SizedBox(width: phone ? null : 320, child: _upsPanel()),
+              ),
+            ),
         ],
       ),
     );
   }
 
+  List<Map<String, dynamic>> _allRoots() => [..._roots, _chatRoot];
+
+  /// nav.dv-side: các kho theo nhóm, dung lượng ở đáy.
+  Widget _side() {
+    final n = context.neo;
+    final u = _usage;
+    final groups = [('Công ty', 'company'), ('Phòng ban', 'dept'), ('Nhóm riêng tư', 'team'), ('Cá nhân', 'me'), ('Khác', 'chat')];
+    return LayoutBuilder(
+      builder: (context, c) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(10, 10, 10, 14),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: c.maxHeight - 24),
+          child: IntrinsicHeight(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final g in groups)
+                  if (_allRoots().any((r) => r['kind'] == g.$2)) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 14, 8, 6),
+                      child: Text(
+                        g.$1.toUpperCase(),
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: .66, color: n.faint),
+                      ),
+                    ),
+                    for (final r in _allRoots().where((r) => r['kind'] == g.$2)) _rootBtn(r),
+                  ],
+                const Spacer(),
+                if (u != null) Padding(padding: const EdgeInsets.only(top: 12), child: _quota(u)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// .dv-quota
   Widget _quota(Map u) {
     final n = context.neo;
     final used = u['used'] as num, quota = u['quota'] as num;
@@ -555,12 +529,12 @@ class _DrivePageState extends State<DrivePage> {
               children: [
                 TextSpan(
                   text: driveGB(used),
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 TextSpan(text: ' / ${driveGB(quota)}'),
               ],
             ),
-            style: const TextStyle(fontSize: 13),
+            style: TextStyle(fontSize: 13, color: n.tx),
           ),
           const SizedBox(height: 6),
           ClipRRect(
@@ -571,8 +545,12 @@ class _DrivePageState extends State<DrivePage> {
               alignment: Alignment.centerLeft,
               child: FractionallySizedBox(
                 widthFactor: math.max(pct, 1.5) / 100,
+                heightFactor: 1,
                 child: DecoratedBox(
-                  decoration: BoxDecoration(gradient: LinearGradient(colors: pct > 90 ? [_warn, n.bad] : [n.acc, const Color(0xFF22C3E6)])),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(3),
+                    gradient: LinearGradient(colors: pct > 90 ? [n.warn, n.bad] : [n.acc, const Color(0xFF22C3E6)]),
+                  ),
                 ),
               ),
             ),
@@ -580,96 +558,108 @@ class _DrivePageState extends State<DrivePage> {
           const SizedBox(height: 6),
           Text('Dung lượng gói ${u['plan']} · dùng chung cả công ty', style: TextStyle(color: n.faint, fontSize: 11)),
           if (s.me['isAdmin'] == true && pct > 70)
-            TextButton(
-              style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 28), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-              onPressed: () => s.go('plan'),
-              child: const Text('Nâng gói để thêm dung lượng'),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: GestureDetector(
+                onTap: () => s.go('plan'),
+                child: Text(
+                  'Nâng gói để thêm dung lượng',
+                  style: TextStyle(color: n.acct, fontWeight: FontWeight.w700, decoration: TextDecoration.underline, decorationColor: n.acct, fontSize: 13),
+                ),
+              ),
             ),
         ],
       ),
     );
   }
 
+  /// .dv-ri: ô 24px bo 30%, biểu tượng trắng 16.
   Widget _rootIcon(Map r) {
     final n = context.neo;
-    final (Color c, IconData i) = switch (r['kind']) {
-      'company' => (n.acc, Icons.public),
+    final (Color c, String i) = switch (r['kind']) {
+      'company' => (n.acc, 'globe'),
       'dept' => (() {
         final d = s.departments.where((d) => d['id'] == r['deptId']).firstOrNull ?? const {};
-        return (_hex(d['color'], const Color(0xFF64748B)), _icons[d['icon']] ?? Icons.groups_outlined);
+        return (_hex(d['color'], const Color(0xFF64748B)), (d['icon'] as String?) ?? 'users');
       })(),
-      'team' => (_hex(r['color'], const Color(0xFF7C5CFF)), _icons[r['icon']] ?? Icons.groups_outlined),
-      'me' => (const Color(0xFF14A38B), Icons.lock_outline),
-      _ => (const Color(0xFFE0884F), Icons.chat_bubble_outline),
+      'team' => (_hex(r['color'], const Color(0xFF7C5CFF)), (r['icon'] as String?) ?? 'users'),
+      'me' => (const Color(0xFF14A38B), 'lock'),
+      _ => (const Color(0xFFE0884F), 'chat'),
     };
     return Container(
       width: 24,
       height: 24,
-      decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(7)),
-      child: Icon(i, size: 15, color: Colors.white),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(7.2)),
+      child: NeoIcon(i, size: 16, color: Colors.white),
     );
   }
 
+  /// .dv-root
   Widget _rootBtn(Map r, {bool compact = false}) {
     final n = context.neo;
     final on = _scope == r['scope'];
-    final name = Text(
-      r['name'] as String,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(fontSize: 14, color: on ? n.tx : n.mut, fontWeight: on ? FontWeight.w600 : FontWeight.w400),
-    );
     final count = (r['count'] ?? 0) as int;
-    return Material(
-      color: on ? n.acc.withValues(alpha: .16) : Colors.transparent,
-      borderRadius: BorderRadius.circular(9),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(9),
-        onTap: () => _pickScope(r['scope'] as String),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-          child: Row(
-            mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
-            children: [
-              _rootIcon(r),
-              const SizedBox(width: 9),
-              compact ? name : Expanded(child: name),
-              if (r['emergency'] == true)
-                Padding(
-                  padding: const EdgeInsets.only(left: 6),
-                  child: Icon(Icons.visibility_outlined, size: 13, color: n.bad),
-                )
-              else if (!compact && count > 0)
-                Text('$count', style: TextStyle(fontSize: 11, color: n.faint)),
-            ],
+    return _Hover(
+      builder: (h) {
+        final name = Text(
+          r['name'] as String,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 14, color: on || h ? n.tx : n.mut, fontWeight: on ? FontWeight.w600 : FontWeight.w400),
+        );
+        return GestureDetector(
+          onTap: () => _pickScope(r['scope'] as String),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            decoration: BoxDecoration(color: on ? n.acc.withValues(alpha: .16) : (h ? n.card2 : null), borderRadius: BorderRadius.circular(9)),
+            child: Row(
+              mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+              children: [
+                _rootIcon(r),
+                const SizedBox(width: 9),
+                compact ? name : Expanded(child: name),
+                if (r['emergency'] == true)
+                  Container(
+                    margin: const EdgeInsets.only(left: 9),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    decoration: BoxDecoration(color: n.bad.withValues(alpha: .18), borderRadius: BorderRadius.circular(6)),
+                    child: NeoIcon('eye', size: 11, color: n.bad),
+                  )
+                else if (!compact && count > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 9),
+                    child: Text('$count', style: TextStyle(fontSize: 11, color: n.faint)),
+                  ),
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
+  /// section.dv-main
   Widget _main(bool wide) {
     final n = context.neo;
     final d = _data;
-    if (d == null) return const Center(child: CircularProgressIndicator());
+    if (d == null) return webEmpty(context, 'Đang tải…');
     final r = _rootOf(_scope) ?? const {};
     final folders = (d['folders'] as List).cast<Map<String, dynamic>>();
     final files = (d['files'] as List).cast<Map<String, dynamic>>();
     final empty = folders.isEmpty && files.isEmpty;
-
+    final cr = (d['crumbs'] as List).cast<Map>();
     final crumbs = Wrap(
+      spacing: 2,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        _crumb((r['name'] ?? '') as String, null, last: (d['crumbs'] as List).isEmpty),
-        for (final (i, c) in (d['crumbs'] as List).cast<Map>().indexed) ...[
-          Icon(Icons.chevron_right, size: 16, color: n.faint),
-          _crumb(c['name'] as String, c['id'] as int, last: i == (d['crumbs'] as List).length - 1),
-        ],
+        _crumb((r['name'] ?? '') as String, null, last: cr.isEmpty),
+        for (final (i, c) in cr.indexed) ...[NeoIcon('chevR', size: 14, color: n.faint), _crumb(c['name'] as String, c['id'] as int, last: i == cr.length - 1)],
       ],
     );
-    final search = TextField(
+    final search = WSearch(
       controller: _qc,
-      decoration: const InputDecoration(hintText: 'Tìm trong kho này', prefixIcon: Icon(Icons.search, size: 18), isDense: true),
+      hint: 'Tìm trong kho này',
       onChanged: (v) {
         _debounce?.cancel();
         _debounce = Timer(const Duration(milliseconds: 300), () {
@@ -678,58 +668,46 @@ class _DrivePageState extends State<DrivePage> {
         });
       },
     );
-    final buttons = [
-      OutlinedButton.icon(onPressed: _mkdir, icon: const Icon(Icons.create_new_folder_outlined, size: 18), label: const Text('Thư mục mới')),
-      FilledButton.icon(onPressed: _pickUpload, icon: const Icon(Icons.upload, size: 18), label: const Text('Tải lên')),
-    ];
-    // một hàng khi đủ chỗ cho đường dẫn + ô tìm + hai nút, không thì xếp dọc
-    final bar = LayoutBuilder(
-      builder: (context, bc) => bc.maxWidth >= 720
-          ? Row(
-              children: [
-                Expanded(child: crumbs),
-                const SizedBox(width: 8),
-                SizedBox(width: 240, child: search),
-                if (_canWrite)
-                  for (final b in buttons) Padding(padding: const EdgeInsets.only(left: 8), child: b),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                crumbs,
-                const SizedBox(height: 8),
-                search,
-                if (_canWrite)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Wrap(spacing: 8, runSpacing: 8, children: buttons),
-                  ),
-              ],
-            ),
+    final buttons = [Btn('Thư mục mới', icon: 'folderPlus', onTap: _mkdir), Btn.primary('Tải lên', icon: 'upload', onTap: _pickUpload)];
+    final bar = Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      // .dv-bar flex-wrap: một hàng khi đủ chỗ, không thì xuống dòng
+      child: LayoutBuilder(
+        builder: (context, bc) => wide && bc.maxWidth >= 720
+            ? Row(
+                children: [
+                  Expanded(child: crumbs),
+                  const SizedBox(width: 8),
+                  SizedBox(width: 240, child: search),
+                  if (_canWrite)
+                    for (final b in buttons) Padding(padding: const EdgeInsets.only(left: 8), child: b),
+                ],
+              )
+            : Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [crumbs, SizedBox(width: wide ? 240 : bc.maxWidth, child: search), if (_canWrite) ...buttons]),
+      ),
     );
-
     return RefreshIndicator(
       onRefresh: _loadDrive,
       child: ListView(
         padding: wide ? const EdgeInsets.fromLTRB(24, 16, 24, 40) : const EdgeInsets.fromLTRB(12, 14, 12, 30),
         children: [
           bar,
-          const SizedBox(height: 14),
           if (r['emergency'] == true)
             Container(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: Color.alphaBlend(n.bad.withValues(alpha: .12), n.card2),
+                color: mix(n.bad, .12, n.card2),
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: n.bad.withValues(alpha: .35)),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.visibility_outlined, size: 16, color: n.bad),
+                  NeoIcon('eye', size: 16, color: n.bad),
                   const SizedBox(width: 10),
-                  const Expanded(child: Text('Truy cập khẩn cấp: bạn chỉ xem và tải về được.', style: TextStyle(fontSize: 13))),
+                  Expanded(
+                    child: Text('Truy cập khẩn cấp: bạn chỉ xem và tải về được.', style: TextStyle(fontSize: 13, color: n.tx)),
+                  ),
                 ],
               ),
             ),
@@ -739,32 +717,31 @@ class _DrivePageState extends State<DrivePage> {
               child: Text('Kết quả tìm "$_q" trong toàn bộ kho', style: TextStyle(color: n.mut)),
             ),
           if (empty)
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 70, horizontal: 20),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: n.line, width: 2),
-              ),
-              child: Column(
-                children: [
-                  Icon(_q.isNotEmpty ? Icons.search : Icons.folder_outlined, size: 44, color: n.faint.withValues(alpha: .6)),
-                  const SizedBox(height: 6),
-                  Text(
-                    _q.isNotEmpty
-                        ? 'Không tìm thấy tệp nào.'
-                        : _scope == 'chat'
-                        ? 'Chưa có tệp nào được gửi trong các kênh bạn xem được.'
-                        : _canWrite
-                        ? 'Thư mục trống. Bấm Tải lên để thêm tệp.'
-                        : 'Thư mục trống.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: n.faint),
-                  ),
-                ],
+            CustomPaint(
+              painter: _Dashed(n.line, 16),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 70, horizontal: 20),
+                child: Column(
+                  children: [
+                    NeoIcon(_q.isNotEmpty ? 'search' : 'folder', size: 44, color: n.faint.withValues(alpha: .6)),
+                    const SizedBox(height: 6),
+                    Text(
+                      _q.isNotEmpty
+                          ? 'Không tìm thấy tệp nào.'
+                          : _scope == 'chat'
+                          ? 'Chưa có tệp nào được gửi trong các kênh bạn xem được.'
+                          : _canWrite
+                          ? 'Thư mục trống. Kéo thả tệp vào đây hoặc bấm Tải lên.'
+                          : 'Thư mục trống.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: n.faint),
+                    ),
+                  ],
+                ),
               ),
             )
           else
-            // bảng đủ cột chỉ khi đủ rộng (cột cố định ~560px + tên), không thì gọn như điện thoại
+            // đủ cột chỉ khi bảng đủ rộng cho các cột cố định (~600px + tên); hẹp hơn thì gọn như điện thoại
             LayoutBuilder(
               builder: (context, lc) {
                 final cols = wide && lc.maxWidth >= 760;
@@ -778,22 +755,30 @@ class _DrivePageState extends State<DrivePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (cols)
-                        Container(
-                          height: 36,
+                      Container(
+                        height: 36,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
                           color: n.card2,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: _cols(
-                            const Text('TÊN'),
-                            Text(_scope == 'chat' ? 'GỬI Ở' : 'NGƯỜI TẢI LÊN'),
-                            const Text('NGÀY'),
-                            const Text('DUNG LƯỢNG', textAlign: TextAlign.right),
-                            const SizedBox(),
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .5, color: n.faint),
-                          ),
+                          border: Border(bottom: BorderSide(color: n.line)),
                         ),
-                      for (final f in folders) _folderRow(f, cols),
-                      for (final f in files) _fileRow(f, cols),
+                        // cột .dv-c của tiêu đề lấy cỡ 13 màu --mut (luật .dv-c đứng sau .dv-head trong CSS)
+                        child: _cols(
+                          cols,
+                          const Text('TÊN'),
+                          Text(_scope == 'chat' ? 'GỬI Ở' : 'NGƯỜI TẢI LÊN', style: TextStyle(fontSize: 13, color: n.mut, letterSpacing: .65)),
+                          Text('NGÀY', style: TextStyle(fontSize: 13, color: n.mut, letterSpacing: .65)),
+                          Text(
+                            'DUNG LƯỢNG',
+                            textAlign: TextAlign.right,
+                            style: TextStyle(fontSize: 13, color: n.mut, letterSpacing: .65),
+                          ),
+                          const SizedBox(),
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .55, color: n.faint),
+                        ),
+                      ),
+                      for (final (i, f) in folders.indexed) _folderRow(f, cols, last: i == folders.length - 1 && files.isEmpty),
+                      for (final (i, f) in files.indexed) _fileRow(f, cols, last: i == files.length - 1),
                     ],
                   ),
                 );
@@ -804,39 +789,48 @@ class _DrivePageState extends State<DrivePage> {
     );
   }
 
+  /// .crumb
   Widget _crumb(String name, int? id, {required bool last}) {
     final n = context.neo;
-    return TextButton(
-      style: TextButton.styleFrom(
-        foregroundColor: last ? n.tx : n.mut,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        minimumSize: const Size(0, 32),
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+    return _Hover(
+      builder: (h) => GestureDetector(
+        onTap: () => _openFolder(id),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(color: h ? n.card2 : null, borderRadius: BorderRadius.circular(8)),
+          child: Text(
+            name,
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: last ? n.tx : n.mut),
+          ),
+        ),
       ),
-      onPressed: () => _openFolder(id),
-      child: Text(name),
     );
   }
 
-  // Cột như bảng của web: Tên | Người tải lên | Ngày | Dung lượng | nút
-  Widget _cols(Widget name, Widget who, Widget date, Widget size, Widget act, {TextStyle? style}) => DefaultTextStyle.merge(
+  // Cột như .dv-head/.dv-row của web: Tên | Người tải lên 170 | Ngày 100 | Dung lượng 104 | nút 150 (điện thoại: tên | nút)
+  Widget _cols(bool wide, Widget name, Widget who, Widget date, Widget size, Widget act, {TextStyle? style}) => DefaultTextStyle.merge(
     style: style,
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
     child: Row(
       children: [
         Expanded(child: name),
-        const SizedBox(width: 10),
-        SizedBox(width: 170, child: who),
-        const SizedBox(width: 10),
-        SizedBox(width: 100, child: date),
-        const SizedBox(width: 10),
-        SizedBox(width: 104, child: size),
-        const SizedBox(width: 10),
-        SizedBox(
-          width: 164, // đủ 4 nút (tải, đổi tên, chuyển, xoá) cho tệp của mình
-          child: Align(alignment: Alignment.centerRight, child: act),
-        ),
+        if (wide) ...[
+          const SizedBox(width: 10),
+          SizedBox(width: 170, child: who),
+          const SizedBox(width: 10),
+          SizedBox(width: 100, child: date),
+          const SizedBox(width: 10),
+          SizedBox(width: 104, child: size),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 150,
+            child: Align(alignment: Alignment.centerRight, child: act),
+          ),
+        ] else ...[
+          const SizedBox(width: 10),
+          act,
+        ],
       ],
     ),
   );
@@ -845,125 +839,114 @@ class _DrivePageState extends State<DrivePage> {
     bool wide, {
     required Widget lead,
     required String name,
-    required String sub,
     required VoidCallback onTap,
     required Widget who,
     required String date,
     required String size,
-    required List<(IconData, String, VoidCallback, bool)> acts,
+    required List<(String, String, VoidCallback, bool, String)> acts, // biểu tượng, nhãn, bấm, nút xoá, khoá "sure"
+    required bool last,
   }) {
     final n = context.neo;
-    final nameCell = InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          children: [
-            lead,
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Tooltip(
-                    message: name,
-                    waitDuration: const Duration(milliseconds: 600),
-                    child: Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: n.tx),
+    final cell = TextStyle(fontSize: 13, color: n.mut);
+    return _Hover(
+      builder: (h) {
+        final nameCell = GestureDetector(
+          onTap: onTap,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: _Hover(
+              builder: (hn) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    lead,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Tooltip(
+                        message: name,
+                        waitDuration: const Duration(milliseconds: 600),
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: hn ? n.acct : n.tx, decoration: hn ? TextDecoration.underline : null, decorationColor: n.acct),
+                        ),
+                      ),
                     ),
-                  ),
-                  if (!wide)
-                    Text(
-                      sub,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: n.faint),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ],
-        ),
-      ),
-    );
-    final cell = TextStyle(fontSize: 13, color: n.mut);
-    final Widget act = wide
-        ? Row(
+          ),
+        );
+        // .dv-act: hiện khi rê chuột (điện thoại: luôn hiện)
+        final act = Opacity(
+          opacity: !wide || h || acts.any((a) => a.$5 == _sure) ? 1 : 0,
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               for (final a in acts)
-                IconButton(
-                  tooltip: a.$2,
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 17,
-                  constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-                  padding: EdgeInsets.zero,
-                  color: a.$4 ? n.bad : n.mut,
-                  onPressed: a.$3,
-                  icon: Icon(a.$1),
-                ),
-            ],
-          )
-        : acts.isEmpty
-        ? const SizedBox()
-        : PopupMenuButton<int>(
-            tooltip: 'Thao tác',
-            icon: Icon(Icons.more_vert, color: n.mut),
-            onSelected: (i) => acts[i].$3(),
-            itemBuilder: (_) => [
-              for (final (i, a) in acts.indexed)
-                PopupMenuItem(
-                  value: i,
-                  child: Row(
-                    children: [
-                      Icon(a.$1, size: 18, color: a.$4 ? n.bad : null),
-                      const SizedBox(width: 10),
-                      Text(a.$2, style: TextStyle(color: a.$4 ? n.bad : null)),
-                    ],
+                Padding(
+                  padding: const EdgeInsets.only(left: 2),
+                  child: Ib(
+                    a.$1,
+                    tip: a.$2,
+                    size: 30,
+                    iconSize: 15,
+                    onTap: a.$3,
+                    bg: a.$5 == _sure ? n.bad : null,
+                    color: a.$5 == _sure ? Colors.white : n.mut,
+                    hoverColor: a.$4 ? Colors.white : null,
                   ),
                 ),
             ],
-          );
-    return Container(
-      constraints: const BoxConstraints(minHeight: 50),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: n.line.withValues(alpha: .6))),
-      ),
-      child: wide
-          ? _cols(nameCell, who, Text(date), Text(size, textAlign: TextAlign.right), act, style: cell)
-          : Row(
-              children: [
-                Expanded(child: nameCell),
-                act,
-              ],
+          ),
+        );
+        return Container(
+          constraints: const BoxConstraints(minHeight: 50),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: h ? n.acc.withValues(alpha: .06) : null,
+            border: last ? null : Border(bottom: BorderSide(color: n.line.withValues(alpha: .6))),
+          ),
+          child: _cols(
+            wide,
+            nameCell,
+            who,
+            Text(date),
+            Text(
+              size,
+              textAlign: TextAlign.right,
+              style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
             ),
+            act,
+            style: cell,
+          ),
+        );
+      },
     );
   }
 
-  Widget _folderRow(Map<String, dynamic> f, bool wide) {
+  Widget _folderRow(Map<String, dynamic> f, bool wide, {required bool last}) {
     final d = _data!;
     final can = d['write'] == true && (d['manage'] == true || f['userId'] == s.myId);
     final who = s.userById(f['userId'] as int).name;
     return _row(
       wide,
-      lead: const SizedBox(width: 34, height: 34, child: Icon(Icons.folder, size: 28, color: Color(0xFFE8A93B))),
+      lead: SizedBox(width: 34, height: 34, child: Center(child: SvgFolder(size: 26))),
       name: f['name'] as String,
-      sub: '$who · ${_day(f['at'] as int)}',
       onTap: () => _openFolder(f['id'] as int),
       who: Text(who),
       date: _day(f['at'] as int),
       size: '—',
+      last: last,
       acts: [
-        if (can) ...[(Icons.edit_outlined, 'Đổi tên', () => _renameFolder(f), false), (Icons.delete_outline, 'Xoá thư mục', () => _delete(f, folder: true), true)],
+        if (can) ...[('edit', 'Đổi tên', () => _renameFolder(f), false, ''), ('trash', 'Xoá thư mục', () => _delete(f, folder: true), true, 'd${f['id']}')],
       ],
     );
   }
 
-  Widget _fileRow(Map<String, dynamic> f, bool wide) {
+  Widget _fileRow(Map<String, dynamic> f, bool wide, {required bool last}) {
     final n = context.neo;
     final d = _data!;
     final can = d['write'] == true && (d['manage'] == true || f['userId'] == s.myId) && _scope != 'chat';
@@ -971,17 +954,15 @@ class _DrivePageState extends State<DrivePage> {
     final uploader = s.userById(f['userId'] as int).name;
     final (k, c) = _kind(f);
     final badge = Container(
-      width: 34,
+      constraints: const BoxConstraints(minWidth: 34),
       height: 34,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
       alignment: Alignment.center,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-        decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(5)),
-        child: Text(
-          k,
-          maxLines: 1,
-          style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800),
-        ),
+      decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(8)),
+      child: Text(
+        k,
+        maxLines: 1,
+        style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800),
       ),
     );
     final lead = f['image'] == true
@@ -995,17 +976,15 @@ class _DrivePageState extends State<DrivePage> {
             ),
           )
         : badge;
-    final size = driveSize(f['size'] as num);
     return _row(
       wide,
       lead: lead,
       name: f['name'] as String,
-      sub: '${where != null ? '#${where['name']}' : uploader} · ${_day(f['at'] as int)} · $size',
       onTap: () => _preview(f),
       who: where != null
           ? Align(
               alignment: Alignment.centerLeft,
-              child: InkWell(
+              child: GestureDetector(
                 onTap: () {
                   s.go('chat');
                   s.open('c:${where['channelId']}');
@@ -1014,147 +993,153 @@ class _DrivePageState extends State<DrivePage> {
                   '#${where['name']}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: n.acct, fontWeight: FontWeight.w600),
+                  style: TextStyle(color: n.acct, fontWeight: FontWeight.w700, decoration: TextDecoration.underline, decorationColor: n.acct),
                 ),
               ),
             )
           : Text(uploader),
       date: _day(f['at'] as int),
-      size: size,
+      size: driveSize(f['size'] as num),
+      last: last,
       acts: [
-        (Icons.download_outlined, 'Tải về', () => _download(context, s, f), false),
+        ('download', 'Tải về', () => _download(context, s, f), false, ''),
         if (can) ...[
-          (Icons.edit_outlined, 'Đổi tên', () => _renameFile(f), false),
-          (Icons.drive_file_move_outline, 'Chuyển thư mục', () => _move(f), false),
-          (Icons.delete_outline, 'Xoá', () => _delete(f, folder: false), true),
+          ('edit', 'Đổi tên', () => _renameFile(f), false, ''),
+          ('folder', 'Chuyển thư mục', () => _move(f), false, ''),
+          ('trash', 'Xoá', () => _delete(f, folder: false), true, 'f${f['id']}'),
         ],
       ],
     );
   }
 
+  /// .dv-ups: bảng tiến độ tải lên ở góc.
   Widget _upsPanel() {
     final n = context.neo;
     final done = _ups.where((p) => p.done || p.err != null).length;
-    return Material(
-      color: n.card,
-      elevation: 12,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: n.line),
-        ),
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.all(10),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 2, 4, 6),
-              child: Text(done < _ups.length ? 'Đang tải lên $done/${_ups.length}' : 'Xong ${_ups.length} tệp', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+    return Container(
+      decoration: BoxDecoration(
+        color: n.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: n.line),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .4), blurRadius: 50, offset: const Offset(0, 18))],
+      ),
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.all(10),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 2, 4, 6),
+            child: Text(
+              done < _ups.length ? 'Đang tải lên $done/${_ups.length}' : 'Xong ${_ups.length} tệp',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: n.tx),
             ),
-            for (final p in _ups)
-              Container(
-                margin: const EdgeInsets.only(bottom: 6),
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: n.card2,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: p.err != null ? n.bad.withValues(alpha: .5) : n.line),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            p.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                          ),
-                          Text(
-                            p.err ?? (p.done ? 'Đã tải lên · ${driveSize(p.size)}' : '${(p.progress * 100).round()}% · ${driveSize(p.size)}'),
-                            style: TextStyle(fontSize: 12, color: p.err != null ? n.bad : n.faint),
-                          ),
-                          if (!p.done && p.err == null)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: LinearProgressIndicator(value: p.progress, minHeight: 3, color: n.acc, backgroundColor: n.line, borderRadius: BorderRadius.circular(2)),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (p.done)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: Icon(Icons.check, size: 16, color: n.good),
-                      ),
-                  ],
-                ),
+          ),
+          for (final p in _ups)
+            Container(
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: n.card,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: p.err != null ? n.bad : n.line),
               ),
-          ],
-        ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              p.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: n.tx),
+                            ),
+                            Text(
+                              p.err ?? (p.done ? 'Đã tải lên · ${driveSize(p.size)}' : '${(p.progress * 100).round()}% · ${driveSize(p.size)}'),
+                              style: TextStyle(fontSize: 11, color: p.err != null ? n.bad : n.mut),
+                            ),
+                          ],
+                        ),
+                        if (!p.done && p.err == null)
+                          Positioned(
+                            left: 0,
+                            bottom: -4,
+                            child: LayoutBuilder(
+                              builder: (_, _) => Container(
+                                height: 3,
+                                width: 200 * p.progress,
+                                decoration: BoxDecoration(color: n.acc, borderRadius: BorderRadius.circular(2)),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (p.done)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: NeoIcon('check', size: 16, color: n.good),
+                    ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
 }
 
-/// Hộp nhập một dòng (như askText của web): chọn sẵn phần tên, giữ đuôi tệp khi đổi tên.
-class _AskText extends StatefulWidget {
-  const _AskText(this.title, this.label, this.value, {required this.icon, this.ok = 'Lưu', this.keepExt = false});
-  final String title, label, value, ok;
-  final IconData icon;
-  final bool keepExt;
+/// Rê chuột: dựng lại con với trạng thái hover.
+class _Hover extends StatefulWidget {
+  const _Hover({required this.builder});
+  final Widget Function(bool hover) builder;
   @override
-  State<_AskText> createState() => _AskTextState();
+  State<_Hover> createState() => _HoverState();
 }
 
-class _AskTextState extends State<_AskText> {
-  late final _c = TextEditingController(text: widget.value);
-
+class _HoverState extends State<_Hover> {
+  bool _h = false;
   @override
-  void initState() {
-    super.initState();
-    final dot = widget.value.lastIndexOf('.');
-    _c.selection = TextSelection(baseOffset: 0, extentOffset: widget.keepExt && dot > 0 ? dot : widget.value.length);
-  }
+  Widget build(BuildContext context) => MouseRegion(onEnter: (_) => setState(() => _h = true), onExit: (_) => setState(() => _h = false), child: widget.builder(_h));
+}
 
+/// Biểu tượng thư mục của .dv-fold: nét #E8A93B, ruột tô 30%.
+class SvgFolder extends StatelessWidget {
+  const SvgFolder({super.key, this.size = 26});
+  final double size;
   @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  void _ok() {
-    final v = _c.text.trim();
-    if (v.isNotEmpty) Navigator.pop(context, v);
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Row(
-      children: [
-        Icon(widget.icon, size: 20),
-        const SizedBox(width: 8),
-        Expanded(child: Text(widget.title)),
-      ],
-    ),
-    content: SizedBox(
-      width: 400,
-      child: TextField(
-        controller: _c,
-        autofocus: true,
-        inputFormatters: [LengthLimitingTextInputFormatter(180)],
-        decoration: InputDecoration(labelText: widget.label),
-        onSubmitted: (_) => _ok(),
-      ),
-    ),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Huỷ')),
-      FilledButton(onPressed: _ok, child: Text(widget.ok)),
-    ],
+  Widget build(BuildContext context) => SvgPicture.string(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#E8A93B" fill-opacity=".3" stroke="#E8A93B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${neoIconPaths['folder']}</svg>',
+    width: size,
+    height: size,
   );
+}
+
+/// Viền nét đứt 2px (border: 2px dashed) của .dv-empty.
+class _Dashed extends CustomPainter {
+  _Dashed(this.color, this.radius);
+  final Color color;
+  final double radius;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    final path = Path()..addRRect(RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)).deflate(1));
+    for (final m in path.computeMetrics()) {
+      for (var d = 0.0; d < m.length; d += 12) {
+        canvas.drawPath(m.extractPath(d, math.min(d + 6, m.length)), p);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Dashed old) => old.color != color;
 }
 
 /// Chọn thư mục đích (cây thư mục của kho). Trả về id thư mục, -1 là thư mục gốc.
@@ -1167,19 +1152,22 @@ class _MoveDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    Widget row(int id, int lvl, Widget label, bool on) => Material(
-      color: on ? n.acc.withValues(alpha: .14) : Colors.transparent,
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+    Widget row(int id, int lvl, Widget label, bool on) => _Hover(
+      builder: (h) => GestureDetector(
         onTap: () => Navigator.pop(context, id),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(12.0 + lvl * 20, 9, 12, 9),
+        child: Container(
+          padding: EdgeInsets.fromLTRB(12.0 + (lvl > 0 ? lvl * 20 : 0), 9, 12, 9),
+          decoration: BoxDecoration(color: on ? n.acc.withValues(alpha: .16) : (h ? n.card2 : null), borderRadius: BorderRadius.circular(9)),
           child: Row(
             children: [
-              Icon(Icons.folder_outlined, size: 18, color: n.mut),
+              const NeoIcon('folder', size: 16, color: Color(0xFFE8A93B)),
               const SizedBox(width: 8),
-              Expanded(child: label),
+              Expanded(
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(fontSize: 14, color: n.tx),
+                  child: label,
+                ),
+              ),
             ],
           ),
         ),
@@ -1191,45 +1179,34 @@ class _MoveDialog extends StatelessWidget {
         ...tree(x['id'] as int, lvl + 1),
       ],
     ];
-    return AlertDialog(
-      title: Row(
-        children: [
-          const Icon(Icons.drive_file_move_outline, size: 20),
-          const SizedBox(width: 8),
-          Expanded(child: Text('Chuyển "${file['name']}"', maxLines: 2, overflow: TextOverflow.ellipsis)),
-        ],
-      ),
-      content: SizedBox(
-        width: 420,
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            row(
-              -1,
-              0,
-              Text.rich(
+    return ModalBody(
+      title: 'Chuyển "${file['name']}"',
+      icon: 'folder',
+      children: [
+        const SizedBox(height: 12),
+        row(
+          -1,
+          0,
+          Text.rich(
+            TextSpan(
+              children: [
                 TextSpan(
-                  children: [
-                    TextSpan(
-                      text: rootName,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    const TextSpan(text: ' (thư mục gốc)'),
-                  ],
+                  text: rootName,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
-              ),
-              file['folderId'] == null,
+                const TextSpan(text: ' (thư mục gốc)'),
+              ],
             ),
-            ...tree(null, 1),
-          ],
+          ),
+          file['folderId'] == null,
         ),
-      ),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Huỷ'))],
+        ...tree(null, 1),
+      ],
     );
   }
 }
 
-/// Xem trước tệp toàn màn hình: ảnh và văn bản xem ngay trong app, loại khác mở bằng ứng dụng của máy.
+/// Xem trước tệp toàn màn hình (.fpv): ảnh và văn bản xem ngay trong app, loại khác mở bằng ứng dụng của máy.
 /// ← → chuyển tệp, Esc đóng (giống web).
 class _Preview extends StatefulWidget {
   const _Preview(this.s, this.list, this.start);
@@ -1259,26 +1236,37 @@ class _PreviewState extends State<_Preview> {
     final f = list[_i];
     final mime = (f['mime'] ?? '') as String;
     final t = DateTime.fromMillisecondsSinceEpoch(f['at'] as int);
-    const white60 = Color(0x99FFFFFF);
+    const white60 = Color(0x99FFFFFF), white80 = Color(0xCCFFFFFF);
+    final shadow = [BoxShadow(color: Colors.black.withValues(alpha: .5), blurRadius: 60, offset: const Offset(0, 20))];
     final Widget body;
     if (f['image'] == true) {
       body = InteractiveViewer(
         key: ValueKey(f['id']),
         maxScale: 6,
-        child: Center(child: Image.network(s.api.abs(f['url'] as String), headers: s.api.authHeaders)),
+        child: Center(
+          child: DecoratedBox(
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), boxShadow: shadow),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.network(s.api.abs(f['url'] as String), headers: s.api.authHeaders),
+            ),
+          ),
+        ),
       );
     } else if (mime.startsWith('text/plain')) {
       body = FutureBuilder<String>(
         future: _text[f['id'] as String] ??= _loadText(f),
         builder: (_, snap) => snap.hasData
-            ? Container(
-                margin: const EdgeInsets.all(20),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
-                child: SingleChildScrollView(
-                  child: SelectableText(
-                    snap.data!,
-                    style: const TextStyle(color: Colors.black, fontFamily: 'monospace', fontSize: 13),
+            ? Center(
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 1000),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      snap.data!,
+                      style: const TextStyle(color: Colors.black, fontFamily: 'monospace', fontSize: 13),
+                    ),
                   ),
                 ),
               )
@@ -1296,32 +1284,44 @@ class _PreviewState extends State<_Preview> {
               constraints: const BoxConstraints(minWidth: 80),
               height: 70,
               alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(10)),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(8)),
               child: Text(
                 k,
                 style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             const Text(
-              'Mở tệp này bằng ứng dụng trên máy để xem.',
+              'Chưa xem trước được loại tệp này trong ứng dụng.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: white60),
+              style: TextStyle(color: white80),
             ),
-            const SizedBox(height: 16),
-            FilledButton.icon(onPressed: () => _openWithOs(context, s, f), icon: const Icon(Icons.open_in_new, size: 18), label: const Text('Mở bằng ứng dụng')),
+            const SizedBox(height: 12),
+            Btn.primary('Mở bằng ứng dụng', icon: 'link', onTap: () => _openWithOs(context, s, f)),
           ],
         ),
       );
     }
     final many = list.length > 1;
-    Widget nav(IconData i, int d, String label) => IconButton(
-      tooltip: label,
-      iconSize: 30,
-      style: IconButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: .1), foregroundColor: Colors.white),
-      onPressed: () => _go(d),
-      icon: Icon(i),
+    Widget nav(String i, int d, String label) => _Hover(
+      builder: (h) => Semantics(
+        button: true,
+        label: label,
+        child: GestureDetector(
+          onTap: () => _go(d),
+          child: Container(
+            width: 48,
+            height: 48,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white.withValues(alpha: h ? .25 : .12),
+            ),
+            child: NeoIcon(i, size: 24, color: Colors.white),
+          ),
+        ),
+      ),
     );
     return CallbackShortcuts(
       bindings: {
@@ -1331,13 +1331,13 @@ class _PreviewState extends State<_Preview> {
       },
       child: Focus(
         autofocus: true,
-        child: Scaffold(
-          backgroundColor: const Color(0xEB04060A),
-          body: SafeArea(
+        child: Material(
+          color: const Color(0xEB04060A),
+          child: SafeArea(
             child: Column(
               children: [
                 Container(
-                  padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                   decoration: const BoxDecoration(
                     border: Border(bottom: BorderSide(color: Color(0x14FFFFFF))),
                   ),
@@ -1351,10 +1351,10 @@ class _PreviewState extends State<_Preview> {
                               f['name'] as String,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15),
                             ),
                             Text(
-                              '${driveSize(f['size'] as num)} · ${s.userById(f['userId'] as int).name} · ${hhmm(t)} ${t.day}/${t.month}/${t.year}${many ? ' · ${_i + 1}/${list.length}' : ''}',
+                              '${driveSize(f['size'] as num)} · ${s.userById(f['userId'] as int).name} · ${hhmm(t)}:${t.second.toString().padLeft(2, '0')} ${t.day}/${t.month}/${t.year}${many ? ' · ${_i + 1}/${list.length}' : ''}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(color: white60, fontSize: 12),
@@ -1362,22 +1362,29 @@ class _PreviewState extends State<_Preview> {
                           ],
                         ),
                       ),
-                      TextButton.icon(
-                        style: TextButton.styleFrom(foregroundColor: Colors.white),
-                        onPressed: () => _download(context, s, f),
-                        icon: const Icon(Icons.download_outlined, size: 18),
-                        label: const Text('Tải về'),
-                      ),
-                      IconButton(tooltip: 'Đóng', color: Colors.white, onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
+                      const SizedBox(width: 10),
+                      Btn('Tải về', icon: 'download', iconSize: 15, small: true, fg: context.neo.acct, onTap: () => _download(context, s, f)),
+                      const SizedBox(width: 10),
+                      Btn(null, icon: 'x', iconSize: 15, small: true, tip: 'Đóng', onTap: () => Navigator.pop(context)),
                     ],
                   ),
                 ),
                 Expanded(
-                  child: Row(
+                  child: Stack(
                     children: [
-                      if (many) Padding(padding: const EdgeInsets.all(8), child: nav(Icons.chevron_left, -1, 'Tệp trước')),
-                      Expanded(child: body),
-                      if (many) Padding(padding: const EdgeInsets.all(8), child: nav(Icons.chevron_right, 1, 'Tệp sau')),
+                      Positioned.fill(
+                        child: GestureDetector(
+                          onTap: () => Navigator.pop(context),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 70, vertical: 20),
+                            child: GestureDetector(onTap: () {}, child: body),
+                          ),
+                        ),
+                      ),
+                      if (many) ...[
+                        Positioned(left: 12, top: 0, bottom: 0, child: Center(child: nav('chevL', -1, 'Tệp trước'))),
+                        Positioned(right: 12, top: 0, bottom: 0, child: Center(child: nav('chevR', 1, 'Tệp sau'))),
+                      ],
                     ],
                   ),
                 ),

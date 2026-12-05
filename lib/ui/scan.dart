@@ -3,6 +3,8 @@ import 'dart:io' show Platform;
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import 'icons.dart';
+
 /// Chỉ điện thoại có camera quét mã; máy tính dán link như cũ.
 bool get canScanQr => Platform.isAndroid || Platform.isIOS;
 
@@ -18,7 +20,7 @@ Widget linkField(BuildContext dialog, TextEditingController c, InputDecoration d
         final v = await Navigator.of(dialog).push<String>(MaterialPageRoute(builder: (_) => const ScanPage()));
         if (v != null && dialog.mounted) Navigator.pop(dialog, v);
       },
-      icon: const Icon(Icons.qr_code_scanner, size: 18),
+      icon: const NeoIcon('qr', size: 18),
       label: const Text('Quét mã'),
     ),
   ]);

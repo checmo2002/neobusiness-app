@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'dart:math' show pi;
+
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -9,7 +12,9 @@ import '../api.dart';
 import '../deeplink.dart';
 import '../store.dart';
 import '../theme.dart';
-import 'common.dart';
+import 'common.dart' show positions;
+import 'daily_kit.dart' show Btn;
+import 'icons.dart';
 import 'personal.dart';
 import 'scan.dart';
 
@@ -25,90 +30,139 @@ import 'scan.dart';
 
 Future<void> openWeb(Store s, String path) => launchUrl(Uri.parse(s.api.abs(path)), mode: LaunchMode.externalApplication);
 
-/// Khung trang đăng nhập giống .auth của web: thanh thương hiệu + nút giao diện, thẻ giữa màn hình, "Powered by NEOWORLD".
+/// Khung trang đăng nhập giống .auth của web: hai dấu mờ trang trí, thanh thương hiệu + nút giao diện,
+/// thẻ giữa màn hình (.auth-card, có cột mã QR thì rộng 800), "Powered by NEOWORLD".
 class AuthFrame extends StatelessWidget {
   const AuthFrame({super.key, required this.store, required this.child, this.side});
   final Store store;
   final Widget child;
-  final Widget? side; // cột mã QR bên phải (điện thoại: xuống dưới)
+  final Widget? side; // cột mã QR bên phải (≤700px: xuống dưới)
 
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final deco = n.acc.withValues(alpha: .05);
     return Scaffold(
       body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
-              child: Row(
-                children: [
-                  ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.asset('assets/icon.png', width: 30, height: 30)),
-                  const SizedBox(width: 10),
-                  const Wordmark(size: 19),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: dark ? 'Giao diện sáng' : 'Giao diện tối',
-                    onPressed: () => store.toggleTheme(dark),
-                    icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, color: n.mut),
+        child: LayoutBuilder(builder: (context, box) {
+          final narrow = box.maxWidth <= 700;
+          final form = AutofillGroup(child: child);
+          final Widget inner = side == null
+              ? form
+              : narrow
+              ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  form,
+                  const SizedBox(height: 32),
+                  Container(padding: const EdgeInsets.only(top: 22), decoration: BoxDecoration(border: Border(top: BorderSide(color: n.line))), child: side),
+                ])
+              : Row(children: [
+                  Expanded(child: form),
+                  const SizedBox(width: 32),
+                  Container(
+                    width: 250,
+                    padding: const EdgeInsets.only(left: 32),
+                    decoration: BoxDecoration(border: Border(left: BorderSide(color: n.line))),
+                    child: side,
                   ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, box) => SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: (box.maxHeight - 40).clamp(0, double.infinity)),
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            constraints: BoxConstraints(maxWidth: side != null ? 800 : 480),
-                            padding: EdgeInsets.all(box.maxWidth < 700 ? 22 : 32),
-                            decoration: BoxDecoration(color: n.card, borderRadius: BorderRadius.circular(18), border: Border.all(color: n.line)),
-                            child: LayoutBuilder(builder: (context, c) {
-                              final form = AutofillGroup(child: child);
-                              if (side == null) return form;
-                              if (c.maxWidth < 600) {
-                                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                                  form,
-                                  const SizedBox(height: 22),
-                                  Divider(height: 1, color: n.line),
-                                  const SizedBox(height: 22),
-                                  side!,
-                                ]);
-                              }
-                              return Row(children: [
-                                Expanded(child: form),
-                                const SizedBox(width: 32),
-                                Container(
-                                  width: 283,
-                                  padding: const EdgeInsets.only(left: 32),
-                                  decoration: BoxDecoration(border: Border(left: BorderSide(color: n.line))),
-                                  child: side,
-                                ),
-                              ]);
-                            }),
-                          ),
-                          const SizedBox(height: 22),
-                          Text('POWERED BY NEOWORLD', style: TextStyle(fontSize: 11, letterSpacing: .6, color: n.faint, fontWeight: FontWeight.w600)),
-                        ],
+                ]);
+          return SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: box.maxHeight),
+              child: Stack(clipBehavior: Clip.hardEdge, alignment: Alignment.center, children: [
+                Positioned(left: -120, top: -80, child: Transform.rotate(angle: -12 * pi / 180, child: NeoMark(size: 480, color: deco))),
+                Positioned(right: -60, bottom: -90, child: Transform.rotate(angle: 14 * pi / 180, child: NeoMark(size: 340, color: deco))),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 96, 20, 64),
+                  child: Center(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Container(
+                        constraints: BoxConstraints(maxWidth: side != null ? 800 : 480),
+                        padding: EdgeInsets.all(narrow ? 24 : 32),
+                        decoration: BoxDecoration(
+                          color: n.card,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: n.line),
+                          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .25), blurRadius: 50, offset: const Offset(0, 18))],
+                        ),
+                        child: inner,
                       ),
-                    ),
+                      const SizedBox(height: 22),
+                      const PoweredBy(),
+                    ]),
                   ),
                 ),
-              ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+                    child: Row(children: [
+                      const BrandBadge(),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text.rich(
+                          TextSpan(children: [const TextSpan(text: 'Neo'), TextSpan(text: 'Business', style: TextStyle(color: n.acct))]),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: n.tx),
+                        ),
+                      ),
+                      Btn(null, icon: dark ? 'sun' : 'moon', iconSize: 18, square: true, tip: 'Đổi chế độ sáng / tối', onTap: () => store.toggleTheme(dark)),
+                    ]),
+                  ),
+                ),
+              ]),
             ),
-          ],
-        ),
+          );
+        }),
       ),
     );
   }
 }
+
+/// .badge của web: ô đỏ bo 11 có dấu NeoBusiness trắng.
+class BrandBadge extends StatelessWidget {
+  const BrandBadge({super.key, this.size = 38, this.radius = 11});
+  final double size, radius;
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(color: context.neo.acc, borderRadius: BorderRadius.circular(radius)),
+    child: NeoMark(size: size * 22 / 38, color: Colors.white),
+  );
+}
+
+/// .auth-foot / .powered: "POWERED BY" + logo NEOWORLD (bản sáng cho giao diện sáng).
+class PoweredBy extends StatelessWidget {
+  const PoweredBy({super.key, this.logo = 18});
+  final double logo;
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Text('POWERED BY', style: TextStyle(fontSize: 11, letterSpacing: .44, color: context.neo.faint)),
+      const SizedBox(width: 6),
+      SvgPicture.asset(dark ? 'assets/brand/neoworld-logo.svg' : 'assets/brand/neoworld-logo-sang.svg', height: logo, semanticsLabel: 'NEOWORLD'),
+    ]);
+  }
+}
+
+/// .input: cao 44 (chữ 16 + đệm 10 trên dưới + viền).
+const _inPad = EdgeInsets.symmetric(horizontal: 14, vertical: 10);
+
+/// .field của web: nhãn 13/700 màu --mut phía trên, ô nhập .input bên dưới; cách ô trên 14.
+Widget webField(BuildContext context, String label, Widget input, {bool req = false, double top = 14}) => Padding(
+  padding: EdgeInsets.only(top: top),
+  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Text(req ? '$label *' : label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: context.neo.mut)),
+    const SizedBox(height: 7),
+    input,
+  ]),
+);
 
 /// Đăng nhập, mã 2 lớp, đăng nhập bằng mã QR, tạo tài khoản (cá nhân / doanh nghiệp), quên + đặt lại mật khẩu,
 /// đổi mật khẩu tạm, thiết lập máy chủ lần đầu. Giống renderLogin / renderSignup / renderForgot / renderReset /
@@ -127,6 +181,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _pw = TextEditingController();
   final _pw2 = TextEditingController();
   final _code = TextEditingController();
+  final _codeFocus = FocusNode();
   final _name = TextEditingController();
   final _company = TextEditingController();
   final _setupName = TextEditingController(text: 'Quản trị NeoBusiness');
@@ -160,6 +215,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void dispose() {
     linkRequest.removeListener(_onLink);
+    _codeFocus.dispose();
     for (final c in [_email, _pw, _pw2, _code, _name, _company, _setupName, _server]) {
       c.dispose();
     }
@@ -320,92 +376,92 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  // ---------------------------------------------------------------- các mảnh giao diện
-  Widget _head(String title, [String? sub]) => Padding(
-    padding: const EdgeInsets.only(bottom: 18),
-    child: Column(children: [
-      Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, height: 1.2)),
-      if (sub != null) ...[const SizedBox(height: 8), Text(sub, textAlign: TextAlign.center, style: TextStyle(color: context.neo.mut, height: 1.4))],
-    ]),
-  );
+  // ---------------------------------------------------------------- các mảnh giao diện (giống .auth của web)
+  Widget _head(String title, [Object? sub]) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700, height: 1.2)),
+    if (sub != null) ...[
+      const SizedBox(height: 8),
+      sub is InlineSpan ? Text.rich(sub, textAlign: TextAlign.center, style: _subStyle) : Text('$sub', textAlign: TextAlign.center, style: _subStyle),
+    ],
+    const SizedBox(height: 4), // .sub cách 18 bên dưới, ô đầu tiên cách thêm 14
+  ]);
 
-  Widget _field(TextEditingController c, String label, {bool pw = false, bool focus = false, TextInputType? type, Iterable<String>? hints, VoidCallback? submit}) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: TextField(
+  TextStyle get _subStyle => TextStyle(color: context.neo.mut, fontSize: 15, height: 1.35);
+
+  Widget _field(TextEditingController c, String label, {bool pw = false, bool focus = false, bool req = true, TextInputType? type, Iterable<String>? hints, VoidCallback? submit}) => webField(
+    context,
+    label,
+    req: req,
+    TextField(
       controller: c,
       obscureText: pw,
       autofocus: focus,
       keyboardType: type,
       autofillHints: hints,
-      decoration: InputDecoration(labelText: label),
+      style: const TextStyle(fontSize: 16),
+      textAlignVertical: TextAlignVertical.center,
+      decoration: const InputDecoration(contentPadding: _inPad),
       textInputAction: submit == null ? TextInputAction.next : TextInputAction.done,
       onSubmitted: submit == null ? null : (_) => submit(),
     ),
   );
 
+  // .btn.primary.block: cao 48, chữ 16, cách trên 18
   Widget _button(String label, VoidCallback onTap) => Padding(
-    padding: const EdgeInsets.only(top: 6),
+    padding: const EdgeInsets.only(top: 18),
     child: FilledButton(
       onPressed: _busy ? null : onTap,
-      child: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)) : Text(label),
+      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), textStyle: const TextStyle(fontFamily: 'BeVietnamPro', fontSize: 16, fontWeight: FontWeight.w600)),
+      child: Text(label),
     ),
   );
 
-  Widget _link(String text, VoidCallback onTap) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(4),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Text(text, style: TextStyle(color: context.neo.acct, fontWeight: FontWeight.w600, fontSize: 13)),
-    ),
-  );
+  // <a> của web: màu --acct, gạch chân; rê chuột: --acc
+  Widget _link(String text, VoidCallback onTap, {double size = 13}) => _Link(text, onTap, size: size);
 
+  // .fine: chữ 13 màu --faint, cách trên 14
   Widget _fine(List<Widget> parts) => Padding(
-    padding: const EdgeInsets.only(top: 12),
+    padding: const EdgeInsets.only(top: 14),
     child: Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 6,
       children: [
-        for (final (i, w) in parts.indexed) ...[if (i > 0) Text('·', style: TextStyle(color: context.neo.faint)), w],
+        for (final (i, w) in parts.indexed) ...[if (i > 0) Text(' · ', style: TextStyle(color: context.neo.faint, fontSize: 13)), w],
       ],
     ),
   );
 
+  Widget _fineText(String t) => Text('$t ', style: TextStyle(color: context.neo.faint, fontSize: 13));
+
+  // .err: chữ --bad 14/600, ngay trên nút gửi
   Widget _error() {
     final e = _err ?? (_view == 'login' ? s.error : null);
     if (e == null) return const SizedBox.shrink();
-    final n = context.neo;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(Icons.error_outline, size: 18, color: n.bad),
-        const SizedBox(width: 8),
-        Expanded(child: Text(e, style: TextStyle(color: n.bad))),
-      ]),
+      padding: const EdgeInsets.only(top: 12),
+      child: Text(e, style: TextStyle(color: context.neo.bad, fontSize: 14, fontWeight: FontWeight.w600)),
     );
   }
 
+  // Chỉ có trong app (không có thanh địa chỉ): chọn máy chủ khác
   Widget _serverBox() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     if (_showServer)
-      Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: TextField(
+      webField(
+        context,
+        'Máy chủ',
+        TextField(
           controller: _server,
           keyboardType: TextInputType.url,
+          style: const TextStyle(fontSize: 16),
+          textAlignVertical: TextAlignVertical.center,
           decoration: InputDecoration(
-            labelText: 'Máy chủ',
-            helperText: 'Để trống để dùng bexbusiness.xyz',
-            suffixIcon: IconButton(tooltip: 'Dùng máy chủ này', icon: const Icon(Icons.check), onPressed: () => _run(_applyServer)),
+            contentPadding: _inPad,
+            hintText: 'Để trống để dùng bexbusiness.xyz',
+            suffixIcon: IconButton(tooltip: 'Dùng máy chủ này', icon: const NeoIcon('check', size: 18), onPressed: () => _run(_applyServer)),
           ),
           onSubmitted: (_) => _run(_applyServer),
         ),
       ),
-    Align(
-      child: TextButton(
-        onPressed: () => setState(() => _showServer = !_showServer),
-        child: Text(_showServer ? 'Ẩn máy chủ' : 'Máy chủ khác', style: TextStyle(color: context.neo.mut, fontSize: 13)),
-      ),
-    ),
+    _fine([_link(_showServer ? 'Ẩn máy chủ' : 'Máy chủ khác', () => setState(() => _showServer = !_showServer))]),
   ]);
 
   // ---------------------------------------------------------------- các màn
@@ -416,46 +472,93 @@ class _LoginScreenState extends State<LoginScreen> {
     _error(),
     _button('Đăng nhập', _login),
     _fine([_link('Quên mật khẩu?', () => _to('forgot')), _link('Quyền riêng tư', () => showPrivacy(context))]),
-    _fine([Text('Chưa có tài khoản?', style: TextStyle(color: context.neo.faint, fontSize: 13)), _link('Tạo tài khoản (cá nhân hoặc doanh nghiệp)', () => _to('signup'))]),
+    _fine([
+      Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [_fineText('Chưa có tài khoản?'), _link('Tạo tài khoản (cá nhân hoặc doanh nghiệp)', () => _to('signup'))]),
+    ]),
+    // chỉ có trong app: thay cho mở link /join/…, /reset/… trên trình duyệt; chọn máy chủ
     _fine([_link('Có link mời hoặc link đặt lại mật khẩu?', _pasteLink)]),
     _serverBox(),
   ]);
 
+  // .otp: 6 ô 58 cao, bo 12, chữ 24/700; gõ / dán vào một ô nhập ẩn phủ lên trên
+  Widget _otpBoxes() {
+    final n = context.neo;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Stack(children: [
+        ListenableBuilder(
+          listenable: Listenable.merge([_code, _codeFocus]),
+          builder: (context, _) {
+            final v = _code.text;
+            return Row(children: [
+              for (var i = 0; i < 6; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: Container(
+                    height: 58,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: n.bg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: n.line),
+                    ),
+                    foregroundDecoration: _codeFocus.hasFocus && i == v.length.clamp(0, 5)
+                        ? BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: n.tx.withValues(alpha: .45), width: 2), )
+                        : null,
+                    child: Text(i < v.length ? v[i] : '', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ],
+            ]);
+          },
+        ),
+        Positioned.fill(
+          child: Opacity(
+            opacity: 0,
+            child: TextField(
+              controller: _code,
+              focusNode: _codeFocus,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              showCursor: false,
+              enableInteractiveSelection: false,
+              decoration: const InputDecoration(counterText: '', border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false),
+              autofillHints: const [AutofillHints.oneTimeCode],
+              onChanged: (v) {
+                final d = v.replaceAll(RegExp(r'\D'), '');
+                if (d != v) _code.text = d;
+                if (d.length == 6) _otp(); // đủ 6 số thì tự gửi như web
+              },
+              onSubmitted: (_) => _otp(),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+
   Widget _otpView() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     _head('Xác thực 2 lớp', 'Nhập mã 6 số trong ứng dụng xác thực trên điện thoại.'),
-    TextField(
-      controller: _code,
-      autofocus: true,
-      keyboardType: TextInputType.number,
-      maxLength: 6,
-      textAlign: TextAlign.center,
-      style: const TextStyle(fontSize: 24, letterSpacing: 10, fontWeight: FontWeight.w700),
-      decoration: const InputDecoration(counterText: '', hintText: '000000'),
-      autofillHints: const [AutofillHints.oneTimeCode],
-      onChanged: (v) {
-        if (v.replaceAll(RegExp(r'\D'), '').length == 6) _otp(); // đủ 6 số thì tự gửi như web
-      },
-      onSubmitted: (_) => _otp(),
-    ),
-    const SizedBox(height: 12),
+    _otpBoxes(),
     _error(),
     _button('Xác nhận', _otp),
     _fine([_link('← Đăng nhập lại', s.logout)]),
   ]);
 
+  // .acct-type .at: thẻ chọn Cá nhân / Doanh nghiệp
   Widget _choice(bool biz) {
     final n = context.neo;
     final on = _biz == biz;
-    return Material(
-      color: on ? Color.alphaBlend(n.acc.withValues(alpha: .12), n.card2) : n.card2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: on ? n.acc : n.line, width: 1.5)),
+    return Container(
+      decoration: BoxDecoration(color: on ? Neo.mix(n.acc, .12, n.card2) : n.card2, borderRadius: BorderRadius.circular(12), border: Border.all(color: on ? n.acc : n.line, width: 1.5)),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () => setState(() => _biz = biz),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(biz ? Icons.business_outlined : Icons.person_outline, size: 20, color: on ? n.acct : n.mut),
+            Padding(padding: const EdgeInsets.only(top: 2), child: NeoIcon(biz ? 'building' : 'user', size: 20, color: on ? n.acct : n.mut)),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -487,45 +590,61 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
       if (_bizOn)
         Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: LayoutBuilder(
-            builder: (context, c) => c.maxWidth < 400
-                ? Column(children: [_choice(false), const SizedBox(height: 10), _choice(true)])
-                : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: _choice(false)), const SizedBox(width: 10), Expanded(child: _choice(true))]),
+          padding: const EdgeInsets.only(top: 4),
+          child: Builder(
+            builder: (context) => MediaQuery.sizeOf(context).width <= 480
+                ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_choice(false), const SizedBox(height: 10), _choice(true)])
+                : IntrinsicHeight(
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(child: _choice(false)), const SizedBox(width: 10), Expanded(child: _choice(true))]),
+                  ),
           ),
         ),
       if (biz) ...[
-        _field(_company, 'Tên công ty *'),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: DropdownButtonFormField<String>(
+        _field(_company, 'Tên công ty'),
+        webField(
+          context,
+          'Chức vụ của bạn',
+          req: true,
+          DropdownButtonFormField<String>(
             initialValue: _pos,
             isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Chức vụ của bạn *'),
+            style: TextStyle(fontSize: 16, color: n.tx, fontFamily: 'BeVietnamPro'),
+            icon: NeoIcon('chevD', size: 16, color: n.mut),
+            decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 11)),
             items: [for (final k in leadPositions) DropdownMenuItem(value: k, child: Text(positions[k]!))],
             onChanged: (v) => setState(() => _pos = v ?? _pos),
           ),
         ),
       ],
-      _field(_name, 'Họ và tên *', focus: !biz, hints: const [AutofillHints.name]),
-      _field(_email, 'Email đăng nhập *', type: TextInputType.emailAddress, hints: const [AutofillHints.email]),
-      _field(_pw, 'Mật khẩu (ít nhất 8 ký tự) *', pw: true, hints: const [AutofillHints.newPassword], submit: _signup),
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Checkbox(value: _agree, onChanged: (v) => setState(() => _agree = v == true)),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: [
-              Text('Tôi đồng ý với', style: TextStyle(color: n.mut)),
-              _link('Điều khoản sử dụng', () => openWeb(s, '/dieu-khoan')),
-              Text('và', style: TextStyle(color: n.mut)),
-              _link('Chính sách bảo mật', () => openWeb(s, '/dieu-khoan#bao-mat')),
-              Text('của NeoBusiness.', style: TextStyle(color: n.mut)),
+      _field(_name, 'Họ và tên', focus: !biz, hints: const [AutofillHints.name]),
+      _field(_email, 'Email đăng nhập', type: TextInputType.emailAddress, hints: const [AutofillHints.email]),
+      _field(_pw, 'Mật khẩu (ít nhất 8 ký tự)', pw: true, hints: const [AutofillHints.newPassword], submit: _signup),
+      Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox.square(
+            dimension: 22,
+            child: Checkbox(
+              value: _agree,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
+              side: BorderSide(color: n.mut, width: 1.5),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+              onChanged: (v) => setState(() => _agree = v == true),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Text('Tôi đồng ý với ', style: TextStyle(color: n.mut, fontWeight: FontWeight.w500)),
+              _link('Điều khoản sử dụng', () => openWeb(s, '/dieu-khoan'), size: 15),
+              Text(' và ', style: TextStyle(color: n.mut, fontWeight: FontWeight.w500)),
+              _link('Chính sách bảo mật', () => openWeb(s, '/dieu-khoan#bao-mat'), size: 15),
+              Text(' của NeoBusiness.', style: TextStyle(color: n.mut, fontWeight: FontWeight.w500)),
             ]),
           ),
-        ),
-      ]),
-      const SizedBox(height: 8),
+        ]),
+      ),
       _error(),
       _button(biz ? 'Tạo tài khoản và công ty' : 'Tạo tài khoản cá nhân', _signup),
       _fine([_link('← Đã có tài khoản? Đăng nhập', () => _to('login'))]),
@@ -534,26 +653,41 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Widget _forgotView() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     _head('Quên mật khẩu', 'Nhập email đăng nhập. Nếu email có trong hệ thống, bạn sẽ nhận đường dẫn đặt lại mật khẩu (hết hạn sau 30 phút).'),
-    _field(_email, 'Email', focus: true, type: TextInputType.emailAddress, hints: const [AutofillHints.email], submit: _forgot),
+    _field(_email, 'Email', req: false, focus: true, type: TextInputType.emailAddress, hints: const [AutofillHints.email], submit: _forgot),
     _error(),
     _button('Gửi đường dẫn', _forgot),
-    _fine([_link('Đã có link đặt lại? Dán vào đây', _pasteLink)]),
     _fine([_link('← Quay lại đăng nhập', () => _to('login'))]),
+    _fine([_link('Đã có link đặt lại? Dán vào đây', _pasteLink)]), // chỉ có trong app
   ]);
 
   Widget _forgotSentView() {
-    final n = context.neo;
+    const b = TextStyle(fontWeight: FontWeight.w700);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _head('Kiểm tra hộp thư'),
-      Text(
-        _reset?['mail'] == true ? 'Nếu ${_email.text.trim()} có tài khoản, thư đặt lại mật khẩu đang trên đường tới. Xem cả mục Thư rác.' : 'Máy chủ này chưa cài gửi email.',
-        textAlign: TextAlign.center,
-        style: TextStyle(color: n.mut, height: 1.4),
+      _head(
+        'Kiểm tra hộp thư',
+        _reset?['mail'] == true
+            ? TextSpan(children: [
+                const TextSpan(text: 'Nếu '),
+                TextSpan(text: _email.text.trim(), style: b),
+                const TextSpan(text: ' có tài khoản, thư đặt lại mật khẩu đang trên đường tới. Xem cả mục Thư rác.'),
+              ])
+            : 'Máy chủ này chưa cài gửi email.',
       ),
-      const SizedBox(height: 10),
-      Text('Không nhận được thư? Nhờ quản trị viên công ty vào Quản trị > Tài khoản bấm Cấp lại mật khẩu.', textAlign: TextAlign.center, style: TextStyle(color: n.mut, height: 1.4)),
-      _fine([_link('Dán link đặt lại mật khẩu', _pasteLink)]),
+      const SizedBox(height: 14),
+      Text.rich(
+        const TextSpan(children: [
+          TextSpan(text: 'Không nhận được thư? Nhờ quản trị viên công ty vào '),
+          TextSpan(text: 'Quản trị > Tài khoản', style: b),
+          TextSpan(text: ' bấm '),
+          TextSpan(text: 'Cấp lại mật khẩu', style: b),
+          TextSpan(text: '.'),
+        ]),
+        textAlign: TextAlign.center,
+        style: _subStyle,
+      ),
+      const SizedBox(height: 4),
       _fine([_link('← Quay lại đăng nhập', () => _to('login'))]),
+      _fine([_link('Dán link đặt lại mật khẩu', _pasteLink)]), // chỉ có trong app
     ]);
   }
 
@@ -568,38 +702,44 @@ class _LoginScreenState extends State<LoginScreen> {
     }
     final invite = r['kind'] == 'invite';
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _head(invite ? 'Chào ${r['name']}!' : 'Đặt mật khẩu mới', '${invite ? 'Đặt mật khẩu để bắt đầu dùng NeoBusiness. ' : ''}Tài khoản: ${r['email']}'),
-      _field(_pw, 'Mật khẩu mới (ít nhất 8 ký tự)', pw: true, focus: true, hints: const [AutofillHints.newPassword]),
-      _field(_pw2, 'Nhập lại', pw: true, hints: const [AutofillHints.newPassword], submit: _saveReset),
+      _head(
+        invite ? 'Chào ${r['name']}!' : 'Đặt mật khẩu mới',
+        TextSpan(children: [
+          TextSpan(text: '${invite ? 'Đặt mật khẩu để bắt đầu dùng NeoBusiness.' : ''} Tài khoản: '),
+          TextSpan(text: '${r['email']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+        ]),
+      ),
+      _field(_pw, 'Mật khẩu mới (ít nhất 8 ký tự)', req: false, pw: true, focus: true, hints: const [AutofillHints.newPassword]),
+      _field(_pw2, 'Nhập lại', req: false, pw: true, hints: const [AutofillHints.newPassword], submit: _saveReset),
       _error(),
       _button('Lưu mật khẩu', _saveReset),
-      _fine([_link('← Đăng nhập', () => _to('login'))]),
     ]);
   }
 
   Widget _mustChangeView() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     _head('Đặt mật khẩu mới', 'Bạn đang dùng mật khẩu tạm do quản trị viên cấp. Hãy đặt mật khẩu của riêng bạn.'),
-    _field(_pw, 'Mật khẩu tạm', pw: true, focus: true, hints: const [AutofillHints.password]),
-    _field(_pw2, 'Mật khẩu mới (ít nhất 8 ký tự)', pw: true, hints: const [AutofillHints.newPassword], submit: _mustChange),
+    _field(_pw, 'Mật khẩu tạm', req: false, pw: true, focus: true, hints: const [AutofillHints.password]),
+    _field(_pw2, 'Mật khẩu mới (ít nhất 8 ký tự)', req: false, pw: true, hints: const [AutofillHints.newPassword], submit: _mustChange),
     _error(),
     _button('Lưu và vào NeoBusiness', _mustChange),
-    _fine([_link('Đăng xuất', s.logout)]),
+    _fine([_link('Đăng xuất', s.logout)]), // chỉ có trong app
   ]);
 
   Widget _setupView() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     _head(
       'Thiết lập máy chủ NeoBusiness',
-      'Lần đầu chạy: tạo tài khoản quản trị nền tảng. Tài khoản này chỉ dùng để quản trị (duyệt xác minh, đổi gói, sao lưu), không thuộc công ty nào. Công ty của bạn đăng ký sau như mọi doanh nghiệp.',
+      const TextSpan(children: [
+        TextSpan(text: 'Lần đầu chạy: tạo '),
+        TextSpan(text: 'tài khoản quản trị nền tảng', style: TextStyle(fontWeight: FontWeight.w700)),
+        TextSpan(text: '. Tài khoản này chỉ dùng để quản trị (duyệt xác minh, đổi gói, sao lưu), không thuộc công ty nào. Công ty của bạn đăng ký sau như mọi doanh nghiệp.'),
+      ]),
     ),
-    _field(_setupName, 'Tên hiển thị *'),
-    _field(_email, 'Email đăng nhập (dùng riêng cho quản trị) *', type: TextInputType.emailAddress, hints: const [AutofillHints.email]),
-    _field(_pw, 'Mật khẩu (ít nhất 8 ký tự) *', pw: true, hints: const [AutofillHints.newPassword], submit: _setup),
+    _field(_setupName, 'Tên hiển thị'),
+    _field(_email, 'Email đăng nhập (dùng riêng cho quản trị)', type: TextInputType.emailAddress, hints: const [AutofillHints.email]),
+    _field(_pw, 'Mật khẩu (ít nhất 8 ký tự)', pw: true, hints: const [AutofillHints.newPassword], submit: _setup),
     _error(),
     _button('Tạo tài khoản quản trị', _setup),
-    Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Text('Sau đó bật xác thực 2 lớp (bắt buộc để dùng Quản lý nền tảng).', style: TextStyle(color: context.neo.faint, fontSize: 13)),
-    ),
+    _fine([_fineText('Sau đó bật xác thực 2 lớp (bắt buộc để dùng Quản lý nền tảng).')]),
     _serverBox(),
   ]);
 
@@ -631,6 +771,36 @@ class ResetPage extends StatelessWidget {
     appBar: AppBar(title: const Text('Đặt mật khẩu')),
     body: LoginScreen(store, resetToken: token),
   );
+}
+
+/// Liên kết chữ như thẻ <a> của web: màu --acct, gạch chân, rê chuột đổi --acc. Cỡ chữ theo dòng chứa nó.
+class _Link extends StatefulWidget {
+  const _Link(this.text, this.onTap, {this.size = 13});
+  final String text;
+  final VoidCallback onTap;
+  final double size;
+  @override
+  State<_Link> createState() => _LinkState();
+}
+
+class _LinkState extends State<_Link> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = context.neo;
+    final c = _hover ? n.acc : n.acct;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Text(widget.text, style: TextStyle(color: c, fontSize: widget.size, decoration: TextDecoration.underline, decorationColor: c)),
+      ),
+    );
+  }
 }
 
 /// Chức vụ Ban lãnh đạo (POS_LEAD của web) cho người lập công ty.
@@ -705,46 +875,85 @@ class _QrLoginBoxState extends State<QrLoginBox> {
   Widget build(BuildContext context) {
     final n = context.neo;
     Widget? over;
-    if (_status == 'scanned') over = _over(Icons.smartphone, 'Đã quét', small: 'Bấm Đồng ý trên điện thoại');
-    if (_status == 'denied') over = _over(Icons.close, 'Đã từ chối', retry: true);
-    if (_status == 'expired') over = _over(Icons.schedule, 'Mã đã hết hạn', retry: true);
+    if (_status == 'scanned') over = _over('phone', 'Đã quét', small: 'Bấm Đồng ý trên điện thoại');
+    if (_status == 'denied') over = _over('x', 'Đã từ chối', retry: true);
+    if (_status == 'expired') over = _over('clock', 'Mã đã hết hạn', retry: true);
+    final ready = _r != null && _status != 'loading' && _status != 'error';
+    final p = TextStyle(color: n.mut, fontSize: 14, height: 1.5);
+    if (_status == 'error') return Text(_msg ?? '', textAlign: TextAlign.center, style: p);
     return Column(mainAxisSize: MainAxisSize.min, children: [
+      // .qr-box.live: 190×190, nền trắng, đệm 8, bo 12
       Container(
         width: 190,
         height: 190,
         padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(color: _r != null && _status != 'error' ? Colors.white : n.card2, borderRadius: BorderRadius.circular(12)),
-        child: _status == 'loading'
-            ? const Center(child: SizedBox.square(dimension: 28, child: CircularProgressIndicator(strokeWidth: 3)))
-            : _status == 'error'
-            ? Center(child: Text(_msg ?? '', textAlign: TextAlign.center, style: TextStyle(color: n.mut, fontSize: 13)))
-            : Stack(fit: StackFit.expand, children: [CustomPaint(painter: QrPainter(_url)), ?over]),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+        child: !ready
+            ? Center(child: SizedBox.square(dimension: 28, child: CircularProgressIndicator(strokeWidth: 3, color: n.acc, backgroundColor: n.line)))
+            : Stack(fit: StackFit.expand, clipBehavior: Clip.none, children: [
+                CustomPaint(painter: QrPainter(_url)),
+                if (over != null) Positioned(left: -8, top: -8, right: -8, bottom: -8, child: over),
+              ]),
       ),
       const SizedBox(height: 16),
-      const Text('Đăng nhập bằng mã QR', textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+      const Text('Đăng nhập bằng mã QR', textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.25, letterSpacing: -.3)), // chữ app rộng hơn bản web ~3%: giữ một dòng như web
       const SizedBox(height: 6),
-      Text.rich(
-        TextSpan(children: [
-          const TextSpan(text: 'Trên điện thoại đã đăng nhập NeoBusiness, mở camera quét mã này rồi bấm '),
-          const TextSpan(text: 'Đồng ý', style: TextStyle(fontWeight: FontWeight.w700)),
-          TextSpan(text: '. Hoặc trong app NeoBusiness trên điện thoại: Xác nhận đăng nhập bằng mã QR, nhập mã ${_r?['id'] ?? ''}.'),
-        ]),
-        textAlign: TextAlign.center,
-        style: TextStyle(color: n.mut, fontSize: 14, height: 1.5),
-      ),
+      if (!ready)
+        Text('Đang tạo mã…', textAlign: TextAlign.center, style: p)
+      else ...[
+        Text.rich(
+          const TextSpan(children: [
+            TextSpan(text: 'Trên điện thoại đã đăng nhập NeoBusiness, mở camera quét mã này rồi bấm '),
+            TextSpan(text: 'Đồng ý', style: TextStyle(fontWeight: FontWeight.w700)),
+            TextSpan(text: '.'),
+          ]),
+          textAlign: TextAlign.center,
+          style: p,
+        ),
+        // .qr-timer: thanh 190×4 co dần theo thời hạn của mã
+        Container(
+          width: 190,
+          height: 4,
+          margin: const EdgeInsets.only(top: 12),
+          clipBehavior: Clip.hardEdge,
+          decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(2)),
+          child: TweenAnimationBuilder<double>(
+            key: ValueKey(_r!['id']),
+            tween: Tween(begin: 1, end: 0),
+            duration: Duration(milliseconds: ((_r!['ttl'] ?? 120000) as num).toInt()),
+            builder: (_, v, _) => FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: v, child: ColoredBox(color: n.acc)),
+          ),
+        ),
+        // chỉ có trong app: điện thoại không quét được thì gõ mã này ở "Xác nhận đăng nhập bằng mã QR"
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: SelectableText('Mã: ${_r!['id']}', textAlign: TextAlign.center, style: TextStyle(color: n.faint, fontSize: 12)),
+        ),
+      ],
     ]);
   }
 
-  Widget _over(IconData icon, String title, {String? small, bool retry = false}) => ColoredBox(
-    color: Colors.white.withValues(alpha: .92),
-    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-      Icon(icon, size: 28, color: const Color(0xFF141922)),
-      const SizedBox(height: 4),
-      Text(title, style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF141922))),
-      if (small != null) Text(small, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Color(0xFF556070))),
-      if (retry) ...[const SizedBox(height: 6), FilledButton(onPressed: _load, child: const Text('Tạo mã mới'))],
-    ]),
-  );
+  // .qr-over: phủ nền --card 92%, biểu tượng 28, chữ đậm, nút .btn.sm
+  Widget _over(String icon, String title, {String? small, bool retry = false}) {
+    final n = context.neo;
+    return Container(
+      decoration: BoxDecoration(color: n.card.withValues(alpha: .92), borderRadius: BorderRadius.circular(12)),
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        NeoIcon(icon, size: 28, color: n.tx),
+        const SizedBox(height: 6),
+        Text(title, style: TextStyle(fontWeight: FontWeight.w700, color: n.tx)),
+        if (small != null) ...[const SizedBox(height: 6), Text(small, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: n.mut))],
+        if (retry) ...[
+          const SizedBox(height: 6),
+          OutlinedButton(
+            onPressed: _load,
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 32), padding: const EdgeInsets.symmetric(horizontal: 10), textStyle: const TextStyle(fontFamily: 'BeVietnamPro', fontSize: 13, fontWeight: FontWeight.w600)),
+            child: const Text('Tạo mã mới'),
+          ),
+        ],
+      ]),
+    );
+  }
 }
 
 /// Vẽ mã QR (gói `qr` chỉ tính ô, không có widget).
@@ -755,11 +964,11 @@ class QrPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final n = _img.moduleCount;
-    final cell = size.shortestSide / n;
+    final cell = size.shortestSide / (n + 4); // lề 2 ô như createSvgTag({margin: 2}) của web
     final p = Paint()..color = Colors.black;
     for (var y = 0; y < n; y++) {
       for (var x = 0; x < n; x++) {
-        if (_img.isDark(y, x)) canvas.drawRect(Rect.fromLTWH(x * cell, y * cell, cell + .3, cell + .3), p);
+        if (_img.isDark(y, x)) canvas.drawRect(Rect.fromLTWH((x + 2) * cell, (y + 2) * cell, cell + .3, cell + .3), p);
       }
     }
   }

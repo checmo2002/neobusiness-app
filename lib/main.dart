@@ -12,6 +12,7 @@ import 'ui/home.dart';
 import 'ui/login.dart';
 import 'ui/personal.dart';
 import 'ui/requests.dart';
+import 'ui/titlebar.dart';
 import 'ui/voice.dart';
 import 'update.dart';
 import 'voice.dart';
@@ -25,6 +26,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
   loadPrefs(prefs);
+  await initTitleBar(); // Windows / macOS: thanh tiêu đề tự vẽ (ui/titlebar.dart)
   appVersion = (await PackageInfo.fromPlatform()).version; // User-Agent NeoBusinessApp/<phiên bản>
   final store = Store(Api(prefs));
   final voice = Voice(store);
@@ -42,6 +44,11 @@ class NeoApp extends StatelessWidget {
   final Store store;
   final Voice voice; // không gộp vào listenable: báo nhiều lần mỗi giây khi có người nói
 
+  String _title() {
+    final n = store.phase == Phase.ready ? store.unread.values.fold(0, (a, b) => a + b) : 0;
+    return '${n > 0 ? '($n) ' : ''}NeoBusiness';
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -49,7 +56,8 @@ class NeoApp extends StatelessWidget {
       builder: (context, _) => MaterialApp(
         title: 'NeoBusiness',
         navigatorKey: navKey,
-        builder: (context, child) => UpdateBanner(child: child!),
+        // thanh tiêu đề riêng (máy tính) bọc mọi màn hình, kể cả đăng nhập; tên như document.title của web
+        builder: (context, child) => TitleBar(title: _title(), child: UpdateBanner(child: child!)),
         debugShowCheckedModeBanner: false,
       // lịch chọn ngày, giờ… bằng tiếng Việt
       locale: const Locale('vi'),

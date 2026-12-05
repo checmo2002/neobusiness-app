@@ -6,6 +6,9 @@ import '../store.dart';
 import '../theme.dart';
 import 'common.dart';
 import 'company_settings.dart';
+import 'daily_kit.dart' show Btn, BtnKind, Fl, ModalBody, WChip, WSearch, flInput, formActions, isPhone, mix, pagePad, showWebModal;
+import 'icons.dart';
+import 'jobs.dart' show HrChip, HrHeader, HrSelect, HrTable, hrCheck, hrField, hrInput, hrInputText;
 
 const leadPositions = ['chu_tich', 'pho_chu_tich', 'tong_giam_doc', 'pho_tong_giam_doc', 'thanh_vien_bld'];
 const deptPositions = ['truong_phong', 'pho_phong', 'truong_nhom', 'nhan_vien'];
@@ -200,154 +203,183 @@ class _AdminPageState extends State<AdminPage> {
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
+    final head = HrHeader(null, 'Quản trị', 'Phòng ban, kênh, tài khoản nhân viên và nhật ký', pad: 24, store: s);
     if (!_admin) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.shield_outlined, size: 44, color: n.faint),
-            const SizedBox(height: 10),
-            Text('Chỉ quản trị viên công ty mở được trang này.', style: TextStyle(color: n.mut)),
-            const SizedBox(height: 10),
-            OutlinedButton(onPressed: () => s.go('chat'), child: const Text('Về Chat')),
-          ],
-        ),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          head,
+          Expanded(
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  NeoIcon('shield', size: 44, color: n.faint),
+                  const SizedBox(height: 10),
+                  Text('Chỉ quản trị viên công ty mở được trang này.', style: TextStyle(color: n.mut)),
+                  const SizedBox(height: 10),
+                  Btn('Về Chat', onTap: () => s.go('chat')),
+                ],
+              ),
+            ),
+          ),
+        ],
       );
     }
-    return LayoutBuilder(
-      builder: (context, c) {
-        final pad = c.maxWidth >= 760 ? 24.0 : 14.0;
-        final wide = c.maxWidth >= 1000;
-        Widget gap(Widget w) => Padding(padding: const EdgeInsets.only(bottom: 16), child: w);
-        final side = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [gap(_rolesPanel(n)), gap(_joinPanel(n))]);
-        return RefreshIndicator(
-          onRefresh: _load,
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(pad, 16, pad, 24),
-            children: [
-              const PageHead(Icons.shield_outlined, 'Quản trị', 'Phòng ban, kênh, tài khoản nhân viên và nhật ký'),
-              const SizedBox(height: 18),
-              if (wide)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: gap(_neoxPanel(n))),
-                    const SizedBox(width: 16),
-                    Expanded(child: side),
-                  ],
-                )
-              else ...[
-                gap(_neoxPanel(n)),
-                side,
-              ],
-              if (_err != null) gap(Text(_err!, style: TextStyle(color: n.bad))),
-              if (_users == null && _err == null)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-              if (_users != null) ...[gap(_membersPanel(n)), gap(_deptPanel(n)), gap(_auditPanel(n))],
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _neoxPanel(Neo n) {
-    final hours = [-1, 6, 7, 8, 9, 10];
-    return AdminPanel(
-      'Neox · trợ lý điều hành AI',
-      icon: Icons.auto_awesome,
-      note: 'Neox là người quản lý công việc của công ty, không nhận tin nhắn. Ban lãnh đạo ra lệnh cho Neox qua Claude (claude.ai → Connectors, xem Cài đặt → Neox trên Claude): Claude đọc sổ tay quy trình dưới đây, chia việc, giao đúng người dưới tên Neox và báo tiến độ cho bạn. Trên app, Neox tự tóm tắt buổi sáng và nhắc việc.',
-      children: _neox == null
-          ? [Text(_neoxErr ?? 'Đang tải…', style: TextStyle(color: _neoxErr != null ? n.bad : n.mut))]
-          : [
-              TextField(
-                controller: _playbook,
-                minLines: 8,
-                maxLines: 16,
-                maxLength: 20000,
-                decoration: const InputDecoration(
-                  labelText: 'Sổ tay quy trình của công ty',
-                  helperText: 'Neox đọc cái này để chia việc: loại dự án, hạng mục, số ngày, ai làm',
-                  helperMaxLines: 2,
-                  alignLabelWithHint: true,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 16,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 280,
-                    child: DropdownButtonFormField<int>(
-                      initialValue: hours.contains(_brief) ? _brief : null,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Tóm tắt buổi sáng vào #toàn-công-ty'),
-                      items: [for (final h in hours) DropdownMenuItem(value: h, child: Text(h < 0 ? 'Không gửi' : '$h:00 (thứ 2 – thứ 7)'))],
-                      onChanged: (v) => setState(() => _brief = v ?? _brief),
-                    ),
-                  ),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 360),
-                    child: CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      value: _remind,
-                      onChanged: (v) => setState(() => _remind = v ?? false),
-                      title: const Text('Nhắn riêng nhắc việc sắp tới hạn (trước 24 giờ) và việc đã trễ', style: TextStyle(fontSize: 14)),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton(onPressed: _saveNeox, child: const Text('Lưu')),
-                  OutlinedButton(
-                    onPressed: () {
-                      _playbook.text = '${_neox!['defaultPlaybook'] ?? ''}';
-                      adminToast(context, 'Đã điền quy trình mẫu, bấm Lưu để giữ');
-                    },
-                    child: const Text('Dùng lại quy trình mẫu'),
-                  ),
-                ],
-              ),
-            ],
-    );
-  }
-
-  Widget _rolesPanel(Neo n) => AdminPanel(
-    'Ai thấy gì',
-    note: 'Mục ở cột trái tự đổi theo chức vụ và quyền của từng người.',
-    children: [
-      for (final (r, t) in _roles)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 5),
-          child: Text.rich(
-            TextSpan(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        head,
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              padding: pagePad(context),
               children: [
-                TextSpan(
-                  text: '$r  ',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                TextSpan(
-                  text: t,
-                  style: TextStyle(color: n.mut),
+                pageCols(
+                  tall: _neoxPanel(n),
+                  side: [_rolesPanel(n), _joinPanel(n)],
+                  wide: [
+                    if (_err != null) Text(_err!, style: TextStyle(color: n.bad, fontSize: 14, fontWeight: FontWeight.w600)),
+                    if (_users == null && _err == null) Text('Đang tải…', style: TextStyle(color: n.mut)),
+                    if (_users != null) ...[_membersPanel(n), _deptPanel(n), _auditPanel(n)],
+                  ],
                 ),
               ],
             ),
           ),
         ),
-      const SizedBox(height: 8),
-      Text('Bật / tắt Hợp đồng cho từng phòng: vào Cài đặt công ty → Phòng ban.', style: TextStyle(color: n.mut, fontSize: 13)),
-    ],
-  );
+      ],
+    );
+  }
+
+  Widget _neoxPanel(Neo n) {
+    final hours = [-1, 6, 7, 8, 9, 10];
+    const b = TextStyle(fontWeight: FontWeight.w700);
+    return AdminPanel(
+      'Neox · trợ lý điều hành AI',
+      icon: 'sparkle',
+      noteWidget: Text.rich(
+        const TextSpan(
+          children: [
+            TextSpan(text: 'Neox là người quản lý công việc của công ty, không nhận tin nhắn. Ban lãnh đạo ra lệnh cho Neox qua Claude (claude.ai → Connectors, xem '),
+            TextSpan(text: 'Cài đặt → Neox trên Claude', style: b),
+            TextSpan(text: '): Claude đọc sổ tay quy trình dưới đây, chia việc, giao đúng người dưới tên Neox và báo tiến độ cho bạn. Trên app, Neox tự tóm tắt buổi sáng và nhắc việc.'),
+          ],
+        ),
+        style: TextStyle(color: n.mut),
+      ),
+      children: _neox == null
+          ? [Text(_neoxErr ?? 'Đang tải…', style: TextStyle(color: _neoxErr != null ? n.bad : n.mut))]
+          : [
+              Fl(
+                'Sổ tay quy trình của công ty (Neox đọc cái này để chia việc: loại dự án, hạng mục, số ngày, ai làm)',
+                TextField(
+                  controller: _playbook,
+                  minLines: 14,
+                  maxLines: 14,
+                  maxLength: 20000,
+                  style: TextStyle(fontSize: 15, color: n.tx, height: 1.3),
+                  decoration: flInput(context).copyWith(counterText: '', contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, c) {
+                  final sel = Fl(
+                    'Tóm tắt buổi sáng vào #toàn-công-ty',
+                    HrSelect('$_brief', {for (final h in hours) '$h': h < 0 ? 'Không gửi' : '$h:00 (thứ 2 – thứ 7)'}, (v) => setState(() => _brief = int.parse(v)), height: 42, fontSize: 15, padLeft: 12),
+                  );
+                  final chk = Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(padding: const EdgeInsets.only(top: 2), child: hrCheck(context, _remind, (v) => setState(() => _remind = v))),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text('Nhắn riêng nhắc việc sắp tới hạn (trước 24 giờ) và việc đã trễ', style: TextStyle(fontSize: 14, height: 1.5, color: n.tx)),
+                      ),
+                    ],
+                  );
+                  if (c.maxWidth < 412) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [sel, const SizedBox(height: 12), chk]);
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(child: sel),
+                      const SizedBox(width: 12),
+                      Expanded(child: Padding(padding: const EdgeInsets.only(bottom: 8), child: chk)),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  Btn('Lưu', kind: BtnKind.primary, onTap: _saveNeox),
+                  Btn(
+                    'Dùng lại quy trình mẫu',
+                    onTap: () {
+                      _playbook.text = '${_neox!['defaultPlaybook'] ?? ''}';
+                      adminToast(context, 'Đã điền quy trình mẫu, bấm Lưu để giữ');
+                    },
+                  ),
+                ],
+              ),
+            ],
+    );
+  }
+
+  Widget _rolesPanel(Neo n) {
+    final phone = isPhone(context);
+    return AdminPanel(
+      'Ai thấy gì',
+      note: 'Mục ở cột trái tự đổi theo chức vụ và quyền của từng người.',
+      children: [
+        Container(
+          decoration: BoxDecoration(border: Border.all(color: n.line), borderRadius: BorderRadius.circular(12)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, (r, t)) in _roles.indexed)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(border: i > 0 ? Border(top: BorderSide(color: n.line)) : null),
+                  child: phone
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(r, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: n.tx)),
+                            const SizedBox(height: 2),
+                            Text(t, style: TextStyle(fontSize: 14, color: n.mut)),
+                          ],
+                        )
+                      : Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(width: 210, child: Text(r, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: n.tx))),
+                            const SizedBox(width: 14),
+                            Expanded(child: Text(t, style: TextStyle(fontSize: 14, color: n.mut))),
+                          ],
+                        ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text.rich(
+          const TextSpan(
+            children: [
+              TextSpan(text: 'Bật / tắt Hợp đồng cho từng phòng: ở danh sách kênh, chọn phòng ở nút '),
+              TextSpan(text: 'Phòng ban', style: TextStyle(fontWeight: FontWeight.w700)),
+              TextSpan(text: ' rồi bấm bánh răng cạnh tên phòng.'),
+            ],
+          ),
+          style: TextStyle(color: n.mut, fontSize: 13),
+        ),
+      ],
+    );
+  }
 
   Widget _joinPanel(Neo n) => AdminPanel(
     'Thêm người vào công ty',
@@ -355,34 +387,21 @@ class _AdminPageState extends State<AdminPage> {
     children: [
       Align(
         alignment: Alignment.centerLeft,
-        child: FilledButton.icon(onPressed: () => s.go('people'), icon: const Icon(Icons.link, size: 18), label: const Text('Mở Nhân sự → Link mời')),
+        child: Btn('Mở Nhân sự → Link mời', kind: BtnKind.primary, icon: 'link', onTap: () => s.go('people')),
       ),
     ],
   );
 
   Widget _membersPanel(Neo n) {
     final users = _users!;
-    Widget check(bool v, String label, ValueChanged<bool> on) => Semantics(
-      label: label,
-      child: Checkbox(value: v, onChanged: (x) => on(x ?? false)),
-    );
-    Widget chip(String t, [Color? c]) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: (c ?? n.mut).withValues(alpha: .14), borderRadius: BorderRadius.circular(20)),
-      child: Text(
-        t,
-        style: TextStyle(color: c ?? n.mut, fontSize: 12, fontWeight: FontWeight.w600),
-      ),
-    );
-    final warn = Theme.of(context).brightness == Brightness.dark ? const Color(0xFFF5B84A) : const Color(0xFFA35F00);
+    Widget sel(String v, Map<String, String> o, ValueChanged<String> f) => HrSelect(v, o, f, height: 34, fontSize: 15, radius: 8, padLeft: 12);
     return AdminPanel(
       'Thành viên (${users.length})',
       children: [
         if (_tempPw != null) _tempBox(n),
-        _RTable(
-          cols: const [('Người dùng', 3), ('Phòng ban', 2), ('Chức vụ', 2), ('Quản trị', 1), ('Nhân sự', 1), ('Bảo mật', 2), ('', 4)],
-          minWide: 1100,
-          rows: [
+        HrTable(
+          const ['Người dùng', 'Phòng ban', 'Chức vụ', 'Quản trị', 'Nhân sự', 'Bảo mật', ''],
+          [
             for (final u in users)
               () {
                 final d = _row(u);
@@ -391,83 +410,51 @@ class _AdminPageState extends State<AdminPage> {
                     children: [
                       Avatar(s, User(u), size: 30),
                       const SizedBox(width: 10),
-                      Expanded(
+                      Flexible(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              '${u['name']}',
-                              style: const TextStyle(fontWeight: FontWeight.w700),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              '${u['email']}',
-                              style: TextStyle(color: n.faint, fontSize: 12),
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                            Text('${u['name']}', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: n.tx), overflow: TextOverflow.ellipsis),
+                            Text('${u['email']}', style: TextStyle(color: n.faint, fontSize: 12), overflow: TextOverflow.ellipsis),
                           ],
                         ),
                       ),
                     ],
                   ),
-                  DropdownButton<int>(
-                    isExpanded: true,
-                    value: s.departments.any((x) => x['id'] == d['deptId']) ? d['deptId'] as int : null,
-                    hint: const Text('Phòng ban'),
-                    items: [
-                      for (final x in s.departments)
-                        DropdownMenuItem(
-                          value: x['id'] as int,
-                          child: Text('${x['name']}', overflow: TextOverflow.ellipsis),
-                        ),
-                    ],
-                    onChanged: (v) => setState(() {
-                      d['deptId'] = v;
-                      d['position'] = fitPosition(s, v, null); // đổi phòng thì chọn lại chức vụ
+                  sel(
+                    '${d['deptId']}',
+                    {for (final x in s.departments) '${x['id']}': '${x['name']}'},
+                    (v) => setState(() {
+                      d['deptId'] = int.parse(v);
+                      d['position'] = fitPosition(s, d['deptId'], null); // đổi phòng thì chọn lại chức vụ
                     }),
                   ),
-                  DropdownButton<String>(
-                    isExpanded: true,
-                    value: fitPosition(s, d['deptId'], d['position'] as String?),
-                    items: [
-                      for (final k in positionsFor(s, d['deptId']))
-                        DropdownMenuItem(
-                          value: k,
-                          child: Text(positions[k]!, overflow: TextOverflow.ellipsis),
-                        ),
-                    ],
-                    onChanged: (v) => setState(() => d['position'] = v),
-                  ),
-                  Align(alignment: Alignment.centerLeft, child: check(d['isAdmin'] as bool, 'Quyền quản trị hệ thống', (v) => setState(() => d['isAdmin'] = v))),
-                  Align(alignment: Alignment.centerLeft, child: check(d['isHr'] as bool, 'Quyền Nhân sự', (v) => setState(() => d['isHr'] = v))),
+                  sel(fitPosition(s, d['deptId'], d['position'] as String?), {for (final k in positionsFor(s, d['deptId'])) k: positions[k]!}, (v) => setState(() => d['position'] = v)),
+                  Align(alignment: Alignment.centerLeft, child: hrCheck(context, d['isAdmin'] as bool, (v) => setState(() => d['isAdmin'] = v), label: 'Quyền quản trị hệ thống')),
+                  Align(alignment: Alignment.centerLeft, child: hrCheck(context, d['isHr'] as bool, (v) => setState(() => d['isHr'] = v), label: 'Quyền Nhân sự')),
                   Wrap(
                     spacing: 4,
                     runSpacing: 4,
                     children: [
-                      if (u['shared'] == true) chip('Dùng chung', n.acct),
+                      if (u['shared'] == true) const HrChip('Dùng chung', tone: 'acc'),
                       if (u['disabled'] == true)
-                        chip('Đã khoá')
+                        const HrChip('Đã khoá')
                       else if (u['mustChangePw'] == true)
-                        chip('Chưa đổi mật khẩu tạm', warn)
+                        const HrChip('Chưa đổi mật khẩu tạm', tone: 'warn')
                       else if (u['totpEnabled'] == true)
-                        chip('Có 2 lớp', n.good)
+                        const HrChip('Có 2 lớp', tone: 'good')
                       else
-                        chip('Chưa bật 2 lớp'),
+                        const HrChip('Chưa bật 2 lớp'),
                     ],
                   ),
                   Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    alignment: WrapAlignment.end,
+                    spacing: 4,
+                    runSpacing: 4,
                     children: [
-                      OutlinedButton(onPressed: () => _userAct(u, 'save'), child: const Text('Lưu')),
-                      if (u['kind'] == null || u['kind'] == 'managed') OutlinedButton(onPressed: () => _userAct(u, 'reset'), child: const Text('Cấp lại mật khẩu')),
-                      if (_mail && u['mustChangePw'] == true) OutlinedButton(onPressed: () => _userAct(u, 'invite'), child: const Text('Gửi lại thư mời')),
-                      OutlinedButton(
-                        style: OutlinedButton.styleFrom(foregroundColor: n.bad),
-                        onPressed: () => _userAct(u, u['disabled'] == true ? 'enable' : 'disable'),
-                        child: Text(u['disabled'] == true ? 'Mở khoá' : 'Khoá'),
-                      ),
+                      Btn('Lưu', onTap: () => _userAct(u, 'save')),
+                      if (u['kind'] == null || u['kind'] == 'managed') Btn('Cấp lại mật khẩu', onTap: () => _userAct(u, 'reset')),
+                      if (_mail && u['mustChangePw'] == true) Btn('Gửi lại thư mời', onTap: () => _userAct(u, 'invite')),
+                      Btn(u['disabled'] == true ? 'Mở khoá' : 'Khoá', kind: BtnKind.danger, onTap: () => _userAct(u, u['disabled'] == true ? 'enable' : 'disable')),
                     ],
                   ),
                 ];
@@ -482,32 +469,33 @@ class _AdminPageState extends State<AdminPage> {
     final (name, email, pw) = _tempPw!;
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(12)),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(14), border: Border.all(color: n.line)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Expanded(
-                child: Text('Gửi cho $name', style: const TextStyle(fontWeight: FontWeight.w700)),
-              ),
-              IconButton(tooltip: 'Đóng', onPressed: () => setState(() => _tempPw = null), icon: const Icon(Icons.close, size: 18)),
+              Expanded(child: Text('Gửi cho $name', style: TextStyle(fontWeight: FontWeight.w700, color: n.tx))),
+              Ib('x', tip: 'Đóng', onTap: () => setState(() => _tempPw = null)),
             ],
           ),
-          Text('Email: $email · Mật khẩu tạm (chỉ hiện một lần):', style: TextStyle(color: n.mut)),
           const SizedBox(height: 6),
-          SelectableText(
-            pw,
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 18, fontWeight: FontWeight.w700),
+          Text('Email: $email · Mật khẩu tạm (chỉ hiện một lần):', style: TextStyle(color: n.mut)),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(10)),
+            child: SelectableText(pw, style: TextStyle(fontFamily: 'monospace', fontFamilyFallback: const ['BeVietnamPro'], fontSize: 15, letterSpacing: .9, color: n.tx)),
           ),
-          const SizedBox(height: 8),
-          OutlinedButton(
-            onPressed: () async {
+          const SizedBox(height: 10),
+          Btn(
+            'Sao chép',
+            onTap: () async {
               await Clipboard.setData(ClipboardData(text: 'NeoBusiness\nEmail: $email\nMật khẩu tạm: $pw\nĐịa chỉ: ${s.api.baseUrl}'));
               if (mounted) adminToast(context, 'Đã sao chép');
             },
-            child: const Text('Sao chép'),
           ),
         ],
       ),
@@ -515,95 +503,68 @@ class _AdminPageState extends State<AdminPage> {
   }
 
   Widget _deptPanel(Neo n) {
-    Widget field(Widget w, [double width = 220]) => SizedBox(width: width, child: w);
+    // .row của web: các ô .field giãn đều, nút cao 44 ở cuối; hẹp thì xuống dòng
+    Widget row(List<Widget> fields, Widget btn) => LayoutBuilder(
+      builder: (context, c) {
+        if (c.maxWidth < fields.length * 170 + 140) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final f in fields) ...[const SizedBox(height: 14), f],
+              const SizedBox(height: 12),
+              Align(alignment: Alignment.centerLeft, child: btn),
+            ],
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (final f in fields) ...[Expanded(child: f), const SizedBox(width: 12)],
+              btn,
+            ],
+          ),
+        );
+      },
+    );
+    Widget input(TextEditingController c, String? hint, VoidCallback go) => TextField(controller: c, style: hrInputText.copyWith(color: n.tx), decoration: hrInput(context, hint: hint), onSubmitted: (_) => go());
     return AdminPanel(
       'Phòng ban và kênh',
-      note: 'Mỗi phòng ban mới có sẵn kênh #thông-báo, #chung và phòng thoại "phòng-họp". Ảnh và biểu tượng phòng ban sửa ở Cài đặt công ty. Mọi người thấy kênh của phòng mình và kênh toàn công ty; người trong Ban lãnh đạo thấy tất cả. Quyền quản trị chỉ để quản lý tài khoản, không tự mở được kênh phòng khác.',
+      noteWidget: Text.rich(
+        TextSpan(
+          children: [
+            const TextSpan(text: 'Mỗi phòng ban mới có sẵn kênh #thông-báo, #chung và phòng thoại "phòng-họp". Ảnh và biểu tượng phòng ban sửa ở '),
+            WidgetSpan(
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: () => s.go('company'),
+                  child: Text('Cài đặt công ty', style: TextStyle(color: n.acct, decoration: TextDecoration.underline, decorationColor: n.acct)),
+                ),
+              ),
+            ),
+            const TextSpan(text: '. Mọi người thấy kênh của phòng mình và kênh toàn công ty; người trong Ban lãnh đạo thấy tất cả. Quyền quản trị chỉ để quản lý tài khoản, không tự mở được kênh phòng khác.'),
+          ],
+        ),
+        style: TextStyle(color: n.mut),
+      ),
+      noteGap: 0,
       children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(onPressed: () => s.go('company'), icon: const Icon(Icons.settings_outlined, size: 18), label: const Text('Mở Cài đặt công ty')),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          crossAxisAlignment: WrapCrossAlignment.end,
-          children: [
-            field(
-              TextField(
-                controller: _dName,
-                decoration: const InputDecoration(labelText: 'Phòng ban mới', hintText: 'Ví dụ: Kỹ thuật'),
-                onSubmitted: (_) => _createDept(),
-              ),
-            ),
-            field(
-              DropdownButtonFormField<String>(
-                initialValue: _dKind,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Loại'),
-                items: const [
-                  DropdownMenuItem(value: 'normal', child: Text('Phòng ban')),
-                  DropdownMenuItem(value: 'leadership', child: Text('Ban lãnh đạo')),
-                ],
-                onChanged: (v) => _dKind = v ?? 'normal',
-              ),
-              180,
-            ),
-            FilledButton(onPressed: _createDept, child: const Text('Tạo phòng ban')),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          crossAxisAlignment: WrapCrossAlignment.end,
-          children: [
-            field(
-              TextField(
-                controller: _cName,
-                decoration: const InputDecoration(labelText: 'Kênh mới', hintText: 'Ví dụ: dự-án-a'),
-              ),
-            ),
-            field(
-              DropdownButtonFormField<String>(
-                initialValue: _cKind,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Loại kênh'),
-                items: const [
-                  DropdownMenuItem(value: 'text', child: Text('Kênh chat')),
-                  DropdownMenuItem(value: 'voice', child: Text('Phòng thoại (ai cũng nói)')),
-                  DropdownMenuItem(value: 'meeting', child: Text('Phòng họp (có chủ trì, giơ tay)')),
-                ],
-                onChanged: (v) => _cKind = v ?? 'text',
-              ),
-            ),
-            field(
-              DropdownButtonFormField<int?>(
-                initialValue: s.departments.any((d) => d['id'] == _cDept) ? _cDept : null,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Thuộc'),
-                items: [
-                  const DropdownMenuItem<int?>(value: null, child: Text('Toàn công ty')),
-                  for (final d in s.departments)
-                    DropdownMenuItem<int?>(
-                      value: d['id'] as int,
-                      child: Text('${d['name']}', overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (v) => _cDept = v,
-              ),
-            ),
-            field(
-              TextField(
-                controller: _cTopic,
-                decoration: const InputDecoration(labelText: 'Mô tả'),
-                onSubmitted: (_) => _createChannel(),
-              ),
-            ),
-            OutlinedButton(onPressed: _createChannel, child: const Text('Tạo kênh')),
-          ],
-        ),
+        row([
+          hrField(context, 'Phòng ban mới', input(_dName, 'Ví dụ: Kỹ thuật', _createDept)),
+          hrField(context, 'Loại', HrSelect(_dKind, const {'normal': 'Phòng ban', 'leadership': 'Ban lãnh đạo'}, (v) => setState(() => _dKind = v))),
+        ], Btn('Tạo phòng ban', kind: BtnKind.primary, height: 44, onTap: _createDept)),
+        row([
+          hrField(context, 'Kênh mới', input(_cName, 'Ví dụ: dự-án-a', _createChannel)),
+          hrField(context, 'Loại kênh', HrSelect(_cKind, const {'text': 'Kênh chat', 'voice': 'Phòng thoại (ai cũng nói)', 'meeting': 'Phòng họp (có chủ trì, giơ tay)'}, (v) => setState(() => _cKind = v))),
+          hrField(
+            context,
+            'Thuộc',
+            HrSelect(s.departments.any((d) => d['id'] == _cDept) ? '$_cDept' : '', {'': 'Toàn công ty', for (final d in s.departments) '${d['id']}': '${d['name']}'}, (v) => setState(() => _cDept = v.isEmpty ? null : int.parse(v))),
+          ),
+          hrField(context, 'Mô tả', input(_cTopic, null, _createChannel)),
+        ], Btn('Tạo kênh', height: 44, onTap: _createChannel)),
         const SizedBox(height: 14),
         Text(s.departments.map((d) => '${d['name']}${d['kind'] == 'leadership' ? ' (Ban lãnh đạo)' : ''}').join(' · '), style: TextStyle(color: n.faint)),
       ],
@@ -614,15 +575,15 @@ class _AdminPageState extends State<AdminPage> {
     'Nhật ký hoạt động',
     children: [
       if (_audit.isEmpty) Text('Chưa có hoạt động nào.', style: TextStyle(color: n.mut)),
-      _RTable(
-        cols: const [('Lúc', 2), ('Người', 2), ('Việc', 2), ('Chi tiết', 4)],
-        rows: [
+      HrTable(
+        const ['Lúc', 'Người', 'Việc', 'Chi tiết'],
+        [
           for (final a in _audit)
             [
-              Text(_when(a['at'] as int), style: const TextStyle(fontWeight: FontWeight.w600)),
-              Text('${a['user'] ?? '—'}'),
-              Text(_act[a['action']] ?? '${a['action']}'),
-              Text('${a['detail'] ?? ''}', style: TextStyle(color: n.mut)),
+              Text(_when(a['at'] as int), style: TextStyle(fontSize: 14, color: n.tx)),
+              Text('${a['user'] ?? '—'}', style: TextStyle(fontSize: 14, color: n.tx)),
+              Text(_act[a['action']] ?? '${a['action']}', style: TextStyle(fontSize: 14, color: n.tx)),
+              Text('${a['detail'] ?? ''}', style: TextStyle(fontSize: 14, color: n.mut)),
             ],
         ],
       ),
@@ -630,96 +591,39 @@ class _AdminPageState extends State<AdminPage> {
   );
 }
 
-/// Bảng .rtable của web: rộng thì là bảng cột co giãn; hẹp thì thành thẻ có nhãn từng ô (không cuộn ngang).
-/// Cột nhãn rỗng (nút) nằm cuối thẻ.
-class _RTable extends StatelessWidget {
-  const _RTable({required this.cols, required this.rows, this.minWide = 760});
-  final List<(String, int)> cols;
-  final List<List<Widget>> rows;
-  final double minWide;
-  @override
-  Widget build(BuildContext context) {
-    final n = context.neo;
-    return LayoutBuilder(
-      builder: (context, c) {
-        if (c.maxWidth >= minWide) {
-          Widget line(List<Widget> cells) => Container(
-            padding: const EdgeInsets.symmetric(vertical: 9),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: n.line)),
-            ),
-            child: Row(
-              children: [
-                for (var i = 0; i < cols.length; i++)
-                  Expanded(
-                    flex: cols[i].$2,
-                    child: Padding(padding: const EdgeInsets.only(right: 10), child: cells[i]),
-                  ),
-              ],
-            ),
-          );
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              line([
-                for (final h in cols)
-                  Text(
-                    h.$1,
-                    style: TextStyle(color: n.mut, fontSize: 12.5, fontWeight: FontWeight.w700),
-                  ),
-              ]),
-              for (final r in rows) line(r),
-            ],
-          );
-        }
-        return Column(
+/// .page-inner.cols của web: khung trang ≥ 1200 thì hai cột (khung [tall] bên trái cao hai hàng, [side] bên phải),
+/// các khung [wide] chiếm cả hàng; hẹp hơn thì một cột. Các khung cách nhau 18.
+Widget pageCols({Widget? tall, List<Widget> side = const [], List<Widget> wide = const []}) => LayoutBuilder(
+  builder: (context, c) {
+    final two = c.maxWidth >= 1200 && tall != null && side.isNotEmpty;
+    List<Widget> gapped(List<Widget> xs) => [
+      for (final (i, x) in xs.indexed) ...[if (i > 0) const SizedBox(height: 18), x],
+    ];
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1760),
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final r in rows)
-              Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: n.card2.withValues(alpha: .5),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: n.line),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    r.first,
-                    const SizedBox(height: 6),
-                    for (var i = 1; i < r.length; i++)
-                      if (cols[i].$1.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 2),
-                          child: Row(
-                            children: [
-                              SizedBox(
-                                width: 100,
-                                child: Text(cols[i].$1, style: TextStyle(color: n.mut, fontSize: 13)),
-                              ),
-                              Expanded(
-                                child: Align(alignment: Alignment.centerLeft, child: r[i]),
-                              ),
-                            ],
-                          ),
-                        ),
-                    for (var i = 1; i < r.length; i++)
-                      if (cols[i].$1.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Align(alignment: Alignment.centerLeft, child: r[i]),
-                        ),
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
+          children: gapped([
+            if (two)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: tall),
+                  const SizedBox(width: 18),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: gapped(side)),
+                  ),
+                ],
+              )
+            else ...[?tall, ...side],
+            ...wide,
+          ]),
+        ),
+      ),
     );
-  }
-}
+  },
+);
 
 // ---------------------------------------------------------------- Nhóm riêng tư (cột kênh của Chat)
 
@@ -729,7 +633,7 @@ const teamColors = ['#7C5CFF', '#2F6BFF', '#14A38B', '#1F9D55', '#E0884F', '#E54
 List<Map<String, dynamic>> teamsOf(Store s) => ((s.boot['teams'] ?? []) as List).map((t) => (t as Map).cast<String, dynamic>()).toList();
 bool canEmergencyOf(Store s) => s.boot['canEmergency'] == true;
 
-/// Biểu tượng nhóm trên nền màu nhóm (teamIcon của web).
+/// Biểu tượng nhóm .team-ic: ô bo 30%, nền chuyển màu nhóm, biểu tượng trắng, bóng màu nhóm.
 class TeamIcon extends StatelessWidget {
   const TeamIcon(this.t, {super.key, this.size = 18});
   final Map t;
@@ -740,22 +644,27 @@ class TeamIcon extends StatelessWidget {
     return Container(
       width: size + 8,
       height: size + 8,
-      decoration: BoxDecoration(color: col.withValues(alpha: .18), borderRadius: BorderRadius.circular((size + 8) * .3)),
-      child: Icon(webIcon(t['icon'] as String? ?? 'users'), size: size - 2, color: col),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(begin: const Alignment(-.75, -1), end: const Alignment(.75, 1), colors: [Color.lerp(col, Colors.white, .2)!, col]),
+        borderRadius: BorderRadius.circular((size + 8) * .3),
+        boxShadow: [BoxShadow(color: col.withValues(alpha: .4), blurRadius: 8, offset: const Offset(0, 2))],
+      ),
+      child: NeoIcon(t['icon'] as String? ?? 'users', size: size - 2, color: Colors.white),
     );
   }
 }
 
 /// Tạo nhóm (teamId null) hoặc mở cài đặt nhóm (thành viên, truy cập khẩn cấp, sửa, xoá, rời).
 /// Gắn vào nút "+" và bánh răng của mục "Nhóm riêng tư" trong cột kênh.
-Future<void> showTeamDialog(BuildContext context, Store store, {int? teamId}) => showDialog(context: context, builder: (_) => teamId == null ? _TeamForm(store, null) : _TeamSettings(store, teamId));
+Future<void> showTeamDialog(BuildContext context, Store store, {int? teamId}) => showWebModal(context, builder: (_) => teamId == null ? _TeamForm(store, null) : _TeamSettings(store, teamId));
 
 /// Danh sách mọi nhóm riêng tư trong công ty, để mở truy cập khẩn cấp (chỉ khi boot.canEmergency: quản trị viên / Chủ tịch).
 Future<void> showAllTeamsDialog(BuildContext context, Store store) async {
   try {
     final r = await store.api.get('/api/admin/teams') as Map;
     if (!context.mounted) return;
-    await showDialog(context: context, builder: (_) => _AllTeams(store, (r['teams'] as List).map((t) => (t as Map).cast<String, dynamic>()).toList()));
+    await showWebModal(context, builder: (_) => _AllTeams(store, (r['teams'] as List).map((t) => (t as Map).cast<String, dynamic>()).toList()));
   } on ApiError catch (e) {
     if (context.mounted) adminToast(context, e.message, 6000);
   }
@@ -771,48 +680,18 @@ Future<void> _openTeamChat(Store s, int teamId, [int? channelId]) async {
   }
 }
 
-class _DialogShell extends StatelessWidget {
-  const _DialogShell({required this.title, required this.children, this.actions = const []});
-  final Widget title;
-  final List<Widget> children;
-  final List<Widget> actions;
-  @override
-  Widget build(BuildContext context) => Dialog(
-    insetPadding: const EdgeInsets.all(16),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 520),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: DefaultTextStyle.merge(
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                    child: title,
-                  ),
-                ),
-                IconButton(tooltip: 'Đóng', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
-              ),
-            ),
-            if (actions.isNotEmpty) ...[const SizedBox(height: 14), Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 8, children: actions)],
-          ],
-        ),
-      ),
-    ),
-  );
-}
+/// Tiêu đề .sub-h (11px chữ hoa --faint), có thể kèm nút bên phải.
+Widget _subH(BuildContext context, String t, [Widget? trailing]) => Padding(
+  padding: const EdgeInsets.only(top: 12, bottom: 6),
+  child: Row(
+    children: [
+      Expanded(child: Text(t.toUpperCase(), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .66, color: context.neo.faint))),
+      ?trailing,
+    ],
+  ),
+);
 
-/// Chọn nhiều người (userPicker của web).
+/// Chọn nhiều người (userPicker của web): ô tìm, danh sách có ô đánh dấu, số đã chọn; khung viền bo 12.
 class _UserPicker extends StatefulWidget {
   const _UserPicker(this.store, this.chosen, {this.exclude = const []});
   final Store store;
@@ -831,41 +710,87 @@ class _UserPickerState extends State<_UserPicker> {
     final k = foldVi(_q);
     final list = s.users.values.where((u) => u.id != s.myId && !u.bot && !widget.exclude.contains(u.id) && (k.isEmpty || foldVi(u.name).contains(k) || foldVi(dept(u)).contains(k))).toList()
       ..sort((a, b) => a.name.compareTo(b.name));
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(
-          decoration: const InputDecoration(hintText: 'Tìm theo tên hoặc phòng ban', prefixIcon: Icon(Icons.search), isDense: true),
-          onChanged: (v) => setState(() => _q = v),
-        ),
-        const SizedBox(height: 6),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 260),
-          child: list.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Text('Không tìm thấy ai.', style: TextStyle(color: n.mut)),
-                )
-              : ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final u in list)
-                      CheckboxListTile(
-                        dense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                        value: widget.chosen.contains(u.id),
-                        onChanged: (v) => setState(() => v == true ? widget.chosen.add(u.id) : widget.chosen.remove(u.id)),
-                        secondary: Avatar(s, u, size: 28, online: s.online.contains(u.id)),
-                        title: Text(u.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: Text('${positions[u.position] ?? ''} · ${dept(u)}', style: TextStyle(color: n.mut, fontSize: 12)),
-                      ),
-                  ],
-                ),
-        ),
-        Text(widget.chosen.isEmpty ? 'Chưa chọn ai' : 'Đã chọn ${widget.chosen.length} người', style: TextStyle(color: n.mut, fontSize: 12.5)),
-      ],
+    void flip(int id) => setState(() => widget.chosen.contains(id) ? widget.chosen.remove(id) : widget.chosen.add(id));
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(border: Border.all(color: n.line), borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          WSearch(hint: 'Tìm theo tên hoặc phòng ban', onChanged: (v) => setState(() => _q = v)),
+          const SizedBox(height: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 220),
+            child: list.isEmpty
+                ? Padding(padding: const EdgeInsets.all(8), child: Text('Không tìm thấy ai.', style: TextStyle(color: n.mut)))
+                : ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final u in list)
+                        _HoverRow(
+                          onTap: () => flip(u.id),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                          radius: 8,
+                          child: Row(
+                            children: [
+                              Avatar(s, u, size: 28, online: s.online.contains(u.id)),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(u.name, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: n.tx)),
+                                    Text('${positions[u.position] ?? ''} · ${dept(u)}', style: TextStyle(color: n.mut, fontSize: 12)),
+                                  ],
+                                ),
+                              ),
+                              hrCheck(context, widget.chosen.contains(u.id), (_) => flip(u.id)),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(widget.chosen.isEmpty ? 'Chưa chọn ai' : 'Đã chọn ${widget.chosen.length} người', style: TextStyle(color: n.mut, fontSize: 12)),
+          ),
+        ],
+      ),
     );
   }
+}
+
+/// Dòng rê chuột thì nền --card2 (.up-row, .tm-row, .at-row).
+class _HoverRow extends StatefulWidget {
+  const _HoverRow({required this.child, this.onTap, this.padding = const EdgeInsets.all(8), this.radius = 10});
+  final Widget child;
+  final VoidCallback? onTap;
+  final EdgeInsets padding;
+  final double radius;
+  @override
+  State<_HoverRow> createState() => _HoverRowState();
+}
+
+class _HoverRowState extends State<_HoverRow> {
+  bool _h = false;
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: widget.onTap != null ? SystemMouseCursors.click : MouseCursor.defer,
+    onEnter: (_) => setState(() => _h = true),
+    onExit: (_) => setState(() => _h = false),
+    child: GestureDetector(
+      onTap: widget.onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        padding: widget.padding,
+        decoration: BoxDecoration(color: _h ? context.neo.card2 : null, borderRadius: BorderRadius.circular(widget.radius)),
+        child: widget.child,
+      ),
+    ),
+  );
 }
 
 class _TeamForm extends StatefulWidget {
@@ -924,79 +849,115 @@ class _TeamFormState extends State<_TeamForm> {
   Widget build(BuildContext context) {
     final n = context.neo;
     final edit = widget.team != null;
-    return _DialogShell(
-      title: Row(
-        children: [
-          Icon(edit ? Icons.edit_outlined : Icons.lock_outline, size: 18),
-          const SizedBox(width: 8),
-          Flexible(child: Text(edit ? 'Sửa nhóm' : 'Tạo nhóm riêng tư')),
-        ],
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Huỷ')),
-        FilledButton(onPressed: _busy ? null : _submit, child: Text(edit ? 'Lưu' : 'Tạo nhóm')),
-      ],
+    return ModalBody(
+      title: edit ? 'Sửa nhóm' : 'Tạo nhóm riêng tư',
+      icon: edit ? 'edit' : 'lock',
       children: [
+        const SizedBox(height: 14),
         ListenableBuilder(
           listenable: _name,
-          builder: (_, _) => Row(
-            children: [
-              TeamIcon({'icon': _icon, 'color': _color}, size: 30),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  _name.text.isEmpty ? 'Tên nhóm' : _name.text,
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-                  overflow: TextOverflow.ellipsis,
+          builder: (_, _) => Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(12)),
+            child: Row(
+              children: [
+                TeamIcon({'icon': _icon, 'color': _color}, size: 30),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(_name.text.isEmpty ? 'Tên nhóm' : _name.text, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17, color: n.tx), overflow: TextOverflow.ellipsis),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-        const SizedBox(height: 14),
-        TextField(
-          controller: _name,
-          autofocus: true,
-          maxLength: 50,
-          decoration: const InputDecoration(labelText: 'Tên nhóm', hintText: 'Ví dụ: Dự án Sao Mai', counterText: ''),
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _desc,
-          maxLength: 200,
-          decoration: const InputDecoration(labelText: 'Mô tả', hintText: 'Nhóm làm gì? (không bắt buộc)', counterText: ''),
+        const SizedBox(height: 12),
+        Fl('Tên nhóm', TextField(controller: _name, autofocus: true, maxLength: 50, style: TextStyle(fontSize: 15, color: n.tx), decoration: flInput(context, hint: 'Ví dụ: Dự án Sao Mai').copyWith(counterText: ''))),
+        const SizedBox(height: 12),
+        Fl('Mô tả', TextField(controller: _desc, maxLength: 200, style: TextStyle(fontSize: 15, color: n.tx), decoration: flInput(context, hint: 'Nhóm làm gì? (không bắt buộc)').copyWith(counterText: ''))),
+        const SizedBox(height: 12),
+        Fl(
+          'Biểu tượng',
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final k in teamIcons)
+                  Semantics(
+                    button: true,
+                    selected: k == _icon,
+                    label: k,
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        onTap: () => setState(() => _icon = k),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: n.card,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: k == _icon ? n.acc : n.line),
+                            boxShadow: k == _icon ? [BoxShadow(color: n.acc.withValues(alpha: .25), spreadRadius: 3)] : null,
+                          ),
+                          child: NeoIcon(k, size: 18, color: k == _icon ? n.acct : n.mut),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
         const SizedBox(height: 12),
-        Text('Biểu tượng', style: TextStyle(color: n.mut, fontSize: 13)),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final k in teamIcons)
-              IconButton(
-                tooltip: k,
-                isSelected: k == _icon,
-                style: IconButton.styleFrom(
-                  backgroundColor: k == _icon ? n.acc.withValues(alpha: .16) : n.card2,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                onPressed: () => setState(() => _icon = k),
-                icon: Icon(webIcon(k), size: 18, color: k == _icon ? n.acct : n.mut),
-              ),
-          ],
+        Fl(
+          'Màu',
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final c in teamColors)
+                  Semantics(
+                    button: true,
+                    selected: c == _color,
+                    label: 'Màu $c',
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        onTap: () => setState(() => _color = c),
+                        child: Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: hexColor(c),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: c == _color ? n.card : Colors.transparent, width: 3),
+                            boxShadow: c == _color ? [BoxShadow(color: n.tx, spreadRadius: 2)] : null,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
+        if (!edit) ...[const SizedBox(height: 12), Fl('Mời thành viên', _UserPicker(s, _chosen))],
         const SizedBox(height: 12),
-        Text('Màu', style: TextStyle(color: n.mut, fontSize: 13)),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [for (final c in teamColors) Swatch(hexColor(c), on: c == _color, label: 'Màu $c', onTap: () => setState(() => _color = c))],
+        Text.rich(
+          TextSpan(
+            children: [
+              WidgetSpan(alignment: PlaceholderAlignment.middle, child: NeoIcon('lock', size: 13, color: n.mut)),
+              const TextSpan(text: ' Chỉ thành viên nhóm xem được tin nhắn, phòng thoại và kho file của nhóm. Ban lãnh đạo cũng không tự xem được.'),
+            ],
+          ),
+          style: TextStyle(color: n.mut, fontSize: 13),
         ),
-        if (!edit) ...[const SizedBox(height: 14), Text('Mời thành viên', style: TextStyle(color: n.mut, fontSize: 13)), const SizedBox(height: 6), _UserPicker(s, _chosen)],
-        const SizedBox(height: 12),
-        Text('Chỉ thành viên nhóm xem được tin nhắn, phòng thoại và kho file của nhóm. Ban lãnh đạo cũng không tự xem được.', style: TextStyle(color: n.mut, fontSize: 13)),
+        formActions([Btn('Huỷ', onTap: () => Navigator.pop(context)), Btn(edit ? 'Lưu' : 'Tạo nhóm', kind: BtnKind.primary, onTap: _busy ? null : _submit)]),
       ],
     );
   }
@@ -1054,6 +1015,7 @@ class _TeamSettingsState extends State<_TeamSettings> {
       context,
       'Xoá nhóm ${t['name']}',
       'Gõ "${t['name']}" để xác nhận',
+      icon: 'trash',
       note: 'Toàn bộ tin nhắn, phòng thoại và kho file của nhóm sẽ bị xoá vĩnh viễn, không khôi phục được.',
       ok: 'Xoá vĩnh viễn',
       danger: true,
@@ -1064,15 +1026,16 @@ class _TeamSettingsState extends State<_TeamSettings> {
 
   Future<void> _add(Map t) async {
     final chosen = <int>{};
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => _DialogShell(
-        title: Text('Thêm người vào ${t['name']}'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Huỷ')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Thêm')),
+    final ok = await showWebModal<bool>(
+      context,
+      builder: (c) => ModalBody(
+        title: 'Thêm người vào ${t['name']}',
+        icon: 'plus',
+        children: [
+          const SizedBox(height: 6),
+          _UserPicker(s, chosen, exclude: (t['members'] as List).cast<int>()),
+          formActions([Btn('Huỷ', onTap: () => Navigator.pop(c)), Btn('Thêm', kind: BtnKind.primary, onTap: () => Navigator.pop(c, true))]),
         ],
-        children: [_UserPicker(s, chosen, exclude: (t['members'] as List).cast<int>())],
       ),
     );
     if (ok != true) return;
@@ -1088,153 +1051,180 @@ class _TeamSettingsState extends State<_TeamSettings> {
       builder: (context, _) {
         final t = teamsOf(s).where((x) => x['id'] == widget.teamId).firstOrNull;
         if (t == null) {
-          return _DialogShell(
-            title: const Text('Nhóm riêng tư'),
-            children: [Text('Nhóm không còn hoặc bạn không còn trong nhóm.', style: TextStyle(color: n.mut))],
+          return ModalBody(
+            title: 'Nhóm riêng tư',
+            children: [const SizedBox(height: 12), Text('Nhóm không còn hoặc bạn không còn trong nhóm.', style: TextStyle(color: n.mut))],
           );
         }
         final owner = t['role'] == 'owner';
         final em = t['emergency'] as Map?;
         final members = (t['members'] as List).cast<int>();
         String dept(User u) => s.departments.where((d) => d['id'] == u.deptId).firstOrNull?['name'] as String? ?? '';
-        return _DialogShell(
-          title: Row(
+        return ModalBody(
+          title: '${t['name']}',
+          titleWidget: Row(
             children: [
               TeamIcon(t),
               const SizedBox(width: 8),
-              Flexible(child: Text('${t['name']}', overflow: TextOverflow.ellipsis)),
+              Flexible(child: Text('${t['name']}', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: n.tx))),
             ],
           ),
-          actions: [
-            if (owner) ...[
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(foregroundColor: n.bad),
-                onPressed: () => _delete(t),
-                icon: const Icon(Icons.delete_outline, size: 16),
-                label: const Text('Xoá nhóm'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.pop(context);
-                  showDialog(context: context, builder: (_) => _TeamForm(s, t));
-                },
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('Sửa thông tin'),
-              ),
-            ],
-            if (t['role'] != null)
-              OutlinedButton.icon(
-                onPressed: () async {
-                  if (!_twice('leave')) return;
-                  try {
-                    final r = await s.api.post('/api/teams/${t['id']}/leave') as Map;
-                    if (!context.mounted) return;
-                    adminToast(context, r['deleted'] == true ? 'Bạn là người cuối cùng nên nhóm đã được xoá' : 'Đã rời nhóm ${t['name']}');
-                    Navigator.pop(context);
-                  } on ApiError catch (e) {
-                    if (context.mounted) adminToast(context, e.message, 6000);
-                  }
-                },
-                icon: const Icon(Icons.logout, size: 16),
-                label: Text(_sure == 'leave' ? 'Bấm lần nữa để rời' : 'Rời nhóm'),
-              ),
-          ],
           children: [
-            if ('${t['description'] ?? ''}'.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text('${t['description']}', style: TextStyle(color: n.mut)),
-              ),
-            if (t['readOnly'] == true && em != null)
+            const SizedBox(height: 12),
+            if ('${t['description'] ?? ''}'.isNotEmpty) ...[Text('${t['description']}', style: TextStyle(color: n.mut)), const SizedBox(height: 12)],
+            if (t['readOnly'] == true && em != null) ...[
               _EmBanner(
                 text: 'Bạn đang xem nhóm này bằng truy cập khẩn cấp (chỉ đọc) đến ${_when(em['until'] as int)}.',
-                action: OutlinedButton(onPressed: () => _do(() => s.api.post('/api/emergency/${em['id']}/end'), 'Đã kết thúc truy cập khẩn cấp', close: true), child: const Text('Kết thúc ngay')),
+                action: Btn('Kết thúc ngay', small: true, onTap: () => _do(() => s.api.post('/api/emergency/${em['id']}/end'), 'Đã kết thúc truy cập khẩn cấp', close: true)),
               ),
-            Row(
-              children: [
-                Expanded(
-                  child: Text('Thành viên · ${members.length}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 12),
+            ],
+            _subH(context, 'Thành viên · ${members.length}', owner ? Btn('Thêm người', icon: 'plus', iconSize: 14, small: true, onTap: () => _add(t)) : null),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 300),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final uid in members)
+                      () {
+                        final u = s.userById(uid);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: _HoverRow(
+                            child: Row(
+                              children: [
+                                Avatar(s, u, size: 32, online: s.online.contains(uid)),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(u.name, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: n.tx), overflow: TextOverflow.ellipsis),
+                                      Text('${positions[u.position] ?? ''} · ${dept(u)}', style: TextStyle(color: n.mut, fontSize: 12), overflow: TextOverflow.ellipsis),
+                                    ],
+                                  ),
+                                ),
+                                if (uid == t['ownerId'])
+                                  const WChip('Trưởng nhóm', icon: 'star')
+                                else if (owner) ...[
+                                  const SizedBox(width: 10),
+                                  Flexible(
+                                    child: Wrap(
+                                      alignment: WrapAlignment.end,
+                                      spacing: 10,
+                                      runSpacing: 6,
+                                      children: [
+                                        Btn(
+                                          _sure == 'owner:$uid' ? 'Xác nhận giao?' : 'Giao trưởng nhóm',
+                                          small: true,
+                                          tip: 'Chuyển quyền trưởng nhóm',
+                                          onTap: () {
+                                            if (_twice('owner:$uid')) _do(() => s.api.post('/api/teams/${t['id']}/owner', {'userId': uid}), '${u.name} giờ là trưởng nhóm', close: true);
+                                          },
+                                        ),
+                                        Btn(
+                                          _sure == 'kick:$uid' ? 'Bấm lần nữa' : 'Mời ra',
+                                          small: true,
+                                          kind: BtnKind.danger,
+                                          onTap: () {
+                                            if (!_twice('kick:$uid')) return;
+                                            _do(
+                                              () => s.api.post('/api/teams/${t['id']}/members', {
+                                                'remove': [uid],
+                                              }),
+                                              'Đã mời ${u.name} ra khỏi nhóm',
+                                            );
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      }(),
+                  ],
                 ),
-                if (owner) TextButton.icon(onPressed: () => _add(t), icon: const Icon(Icons.add, size: 16), label: const Text('Thêm người')),
-              ],
+              ),
             ),
-            for (final uid in members)
-              () {
-                final u = s.userById(uid);
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      Avatar(s, u, size: 32, online: s.online.contains(uid)),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(minWidth: 140, maxWidth: 220),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              u.name,
-                              style: const TextStyle(fontWeight: FontWeight.w700),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              '${positions[u.position] ?? ''} · ${dept(u)}',
-                              style: TextStyle(color: n.mut, fontSize: 12),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (uid == t['ownerId'])
-                        Chip(avatar: const Icon(Icons.star_outline, size: 14), label: const Text('Trưởng nhóm'), visualDensity: VisualDensity.compact)
-                      else if (owner) ...[
-                        OutlinedButton(
-                          onPressed: () {
-                            if (_twice('owner:$uid')) _do(() => s.api.post('/api/teams/${t['id']}/owner', {'userId': uid}), '${u.name} giờ là trưởng nhóm', close: true);
-                          },
-                          child: Text(_sure == 'owner:$uid' ? 'Xác nhận giao?' : 'Giao trưởng nhóm'),
-                        ),
-                        OutlinedButton(
-                          style: OutlinedButton.styleFrom(foregroundColor: n.bad),
-                          onPressed: () {
-                            if (!_twice('kick:$uid')) return;
-                            _do(
-                              () => s.api.post('/api/teams/${t['id']}/members', {
-                                'remove': [uid],
-                              }),
-                              'Đã mời ${u.name} ra khỏi nhóm',
-                            );
-                          },
-                          child: Text(_sure == 'kick:$uid' ? 'Bấm lần nữa' : 'Mời ra'),
-                        ),
-                      ],
-                    ],
-                  ),
-                );
-              }(),
-            const SizedBox(height: 12),
-            const Text('Lịch sử truy cập khẩn cấp', style: TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 6),
+            _subH(context, 'Lịch sử truy cập khẩn cấp'),
             if (_log.isEmpty) Text('Chưa ai dùng truy cập khẩn cấp với nhóm này.', style: TextStyle(color: n.mut, fontSize: 13)),
             for (final e in _log)
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(e['active'] == true ? Icons.visibility_outlined : Icons.schedule, size: 18, color: e['active'] == true ? n.bad : n.mut),
-                title: Text(
-                  '${e['name']} · ${_when(e['at'] as int)}${e['active'] == true
-                      ? ' · đang xem đến ${hhmm(DateTime.fromMillisecondsSinceEpoch(e['until'] as int))}'
-                      : e['endedAt'] != null
-                      ? ' · đã kết thúc'
-                      : ' · đã hết hạn'}',
+              Container(
+                margin: const EdgeInsets.only(bottom: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(color: e['active'] == true ? n.bad.withValues(alpha: .1) : null, borderRadius: BorderRadius.circular(10)),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    NeoIcon(e['active'] == true ? 'eye' : 'clock', size: 15, color: e['active'] == true ? n.bad : n.mut),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(text: '${e['name']}', style: TextStyle(fontWeight: FontWeight.w700, color: n.tx)),
+                                TextSpan(text: ' · ${_when(e['at'] as int)}'),
+                                if (e['active'] == true)
+                                  TextSpan(text: ' · đang xem đến ${hhmm(DateTime.fromMillisecondsSinceEpoch(e['until'] as int))}', style: TextStyle(fontWeight: FontWeight.w700, color: n.bad))
+                                else
+                                  TextSpan(text: e['endedAt'] != null ? ' · đã kết thúc' : ' · đã hết hạn'),
+                              ],
+                            ),
+                            style: TextStyle(fontSize: 13, color: n.mut),
+                          ),
+                          const SizedBox(height: 2),
+                          Text('Lý do: ${e['reason']}', style: TextStyle(fontSize: 10.8, color: n.mut)),
+                        ],
+                      ),
+                    ),
+                    if (e['active'] == true && canEmergencyOf(s)) Btn('Kết thúc', small: true, onTap: () => _do(() => s.api.post('/api/emergency/${e['id']}/end'), 'Đã kết thúc truy cập khẩn cấp', close: true)),
+                  ],
                 ),
-                subtitle: Text('Lý do: ${e['reason']}'),
-                trailing: e['active'] == true && canEmergencyOf(s)
-                    ? OutlinedButton(onPressed: () => _do(() => s.api.post('/api/emergency/${e['id']}/end'), 'Đã kết thúc truy cập khẩn cấp', close: true), child: const Text('Kết thúc'))
-                    : null,
               ),
+            const SizedBox(height: 18),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                if (owner) ...[
+                  Btn('Xoá nhóm', icon: 'trash', iconSize: 15, kind: BtnKind.danger, onTap: () => _delete(t)),
+                  Btn(
+                    'Sửa thông tin',
+                    icon: 'edit',
+                    iconSize: 15,
+                    onTap: () {
+                      Navigator.pop(context);
+                      showWebModal(context, builder: (_) => _TeamForm(s, t));
+                    },
+                  ),
+                ],
+                if (t['role'] != null)
+                  Btn(
+                    _sure == 'leave' ? 'Bấm lần nữa để rời' : 'Rời nhóm',
+                    icon: 'logout',
+                    iconSize: 15,
+                    onTap: () async {
+                      if (!_twice('leave')) return;
+                      try {
+                        final r = await s.api.post('/api/teams/${t['id']}/leave') as Map;
+                        if (!context.mounted) return;
+                        adminToast(context, r['deleted'] == true ? 'Bạn là người cuối cùng nên nhóm đã được xoá' : 'Đã rời nhóm ${t['name']}');
+                        Navigator.pop(context);
+                      } on ApiError catch (e) {
+                        if (context.mounted) adminToast(context, e.message, 6000);
+                      }
+                    },
+                  ),
+              ],
+            ),
           ],
         );
       },
@@ -1242,6 +1232,7 @@ class _TeamSettingsState extends State<_TeamSettings> {
   }
 }
 
+/// .em-banner: nền đỏ nhạt, viền đỏ, chữ 13, biểu tượng mắt.
 class _EmBanner extends StatelessWidget {
   const _EmBanner({required this.text, required this.action});
   final String text;
@@ -1250,20 +1241,18 @@ class _EmBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final n = context.neo;
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: n.bad.withValues(alpha: .1),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: n.bad.withValues(alpha: .4)),
+        color: mix(n.bad, .12, n.card2),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: n.bad.withValues(alpha: .35)),
       ),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      child: Row(
         children: [
-          Icon(Icons.visibility_outlined, size: 16, color: n.bad),
-          Text(text),
+          NeoIcon('eye', size: 16, color: n.bad),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: TextStyle(fontSize: 13, color: n.tx))),
+          const SizedBox(width: 10),
           action,
         ],
       ),
@@ -1281,6 +1270,7 @@ class _AllTeams extends StatelessWidget {
       context,
       'Truy cập khẩn cấp: ${t['name']}',
       'Lý do (cả nhóm sẽ thấy)',
+      icon: 'alert',
       note: 'Bạn sẽ chỉ đọc được tin nhắn và kho file của nhóm trong thời gian chọn. Mọi thành viên nhận thông báo ngay, kèm tên bạn và lý do. Lần mở được ghi vào nhật ký quản trị.',
       ok: 'Mở truy cập',
       danger: true,
@@ -1308,68 +1298,68 @@ class _AllTeams extends StatelessWidget {
       return '${d.day}/${d.month}/${d.year}';
     }
 
-    return _DialogShell(
-      title: Row(
-        children: [
-          const Icon(Icons.shield_outlined, size: 18),
-          const SizedBox(width: 8),
-          Flexible(child: Text('Nhóm riêng tư trong ${store.company['name'] ?? ''}', overflow: TextOverflow.ellipsis)),
-        ],
-      ),
+    return ModalBody(
+      title: 'Nhóm riêng tư trong ${store.company['name'] ?? ''}',
+      icon: 'shield',
       children: [
-        Text(
-          'Bạn thấy tên và số người của mỗi nhóm, không thấy nội dung. Khi thật sự cần (khiếu nại, điều tra, nhân sự nghỉ đột xuất…), mở truy cập khẩn cấp: chỉ đọc, có thời hạn, cả nhóm được báo ngay kèm lý do và lưu vào nhật ký.',
+        const SizedBox(height: 10),
+        Text.rich(
+          TextSpan(
+            children: [
+              const TextSpan(text: 'Bạn thấy tên và số người của mỗi nhóm, không thấy nội dung. Khi thật sự cần (khiếu nại, điều tra, nhân sự nghỉ đột xuất…), mở '),
+              TextSpan(text: 'truy cập khẩn cấp', style: TextStyle(fontWeight: FontWeight.w700, color: n.mut)),
+              const TextSpan(text: ': chỉ đọc, có thời hạn, cả nhóm được báo ngay kèm lý do và lưu vào nhật ký.'),
+            ],
+          ),
           style: TextStyle(color: n.mut, fontSize: 13),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         if (teams.isEmpty) Text('Công ty chưa có nhóm riêng tư nào.', style: TextStyle(color: n.mut)),
         for (final t in teams)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                TeamIcon(t),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 300),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('${t['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Text(
-                        'Trưởng nhóm ${t['ownerName']} · ${t['memberCount']} người · tạo ${day(t['createdAt'] as int)}${t['lastEmergency'] != null ? ' · lần khẩn cấp gần nhất ${day(t['lastEmergency'] as int)}' : ''}',
-                        style: TextStyle(color: n.mut, fontSize: 12),
-                      ),
-                    ],
+            padding: const EdgeInsets.only(bottom: 2),
+            child: _HoverRow(
+              child: Row(
+                children: [
+                  TeamIcon(t),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${t['name']}', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: n.tx)),
+                        Text(
+                          'Trưởng nhóm ${t['ownerName']} · ${t['memberCount']} người · tạo ${day(t['createdAt'] as int)}${t['lastEmergency'] != null ? ' · lần khẩn cấp gần nhất ${day(t['lastEmergency'] as int)}' : ''}',
+                          style: TextStyle(color: n.mut, fontSize: 12),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                if (t['isMember'] == true)
-                  OutlinedButton(
-                    onPressed: () {
-                      Navigator.pop(context);
-                      _openTeamChat(store, t['id'] as int);
-                    },
-                    child: const Text('Mở nhóm'),
-                  )
-                else if (t['emergency'] != null) ...[
-                  Text('đang xem đến ${hhmm(DateTime.fromMillisecondsSinceEpoch((t['emergency'] as Map)['until'] as int))}', style: TextStyle(color: n.bad, fontSize: 12.5)),
-                  OutlinedButton(
-                    onPressed: () {
-                      Navigator.pop(context);
-                      _openTeamChat(store, t['id'] as int);
-                    },
-                    child: const Text('Mở'),
-                  ),
-                ] else
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(foregroundColor: n.bad),
-                    onPressed: () => _emergency(context, t),
-                    icon: const Icon(Icons.warning_amber_outlined, size: 16),
-                    label: const Text('Truy cập khẩn cấp'),
-                  ),
-              ],
+                  const SizedBox(width: 10),
+                  if (t['isMember'] == true)
+                    Btn(
+                      'Mở nhóm',
+                      small: true,
+                      onTap: () {
+                        Navigator.pop(context);
+                        _openTeamChat(store, t['id'] as int);
+                      },
+                    )
+                  else if (t['emergency'] != null) ...[
+                    HrChip('đang xem đến ${hhmm(DateTime.fromMillisecondsSinceEpoch((t['emergency'] as Map)['until'] as int))}', tone: 'bad'),
+                    const SizedBox(width: 10),
+                    Btn(
+                      'Mở',
+                      small: true,
+                      onTap: () {
+                        Navigator.pop(context);
+                        _openTeamChat(store, t['id'] as int);
+                      },
+                    ),
+                  ] else
+                    Btn('Truy cập khẩn cấp', icon: 'alert', iconSize: 14, small: true, kind: BtnKind.danger, onTap: () => _emergency(context, t)),
+                ],
+              ),
             ),
           ),
       ],
@@ -1378,57 +1368,44 @@ class _AllTeams extends StatelessWidget {
 }
 
 /// Hộp hỏi một dòng chữ (askText của web). Trả về (chữ, số giờ) hoặc null khi huỷ.
-Future<(String, int)?> _askText(BuildContext context, String title, String label, {String? note, String ok = 'Lưu', bool danger = false, bool area = false, bool hours = false}) {
+Future<(String, int)?> _askText(BuildContext context, String title, String label, {String? icon, String? note, String ok = 'Lưu', bool danger = false, bool area = false, bool hours = false}) {
   final c = TextEditingController();
   var h = 24;
-  return showDialog<(String, int)>(
-    context: context,
+  return showWebModal<(String, int)>(
+    context,
     builder: (ctx) {
       final n = ctx.neo;
       void done() {
         if (c.text.trim().isNotEmpty) Navigator.pop(ctx, (c.text.trim(), h));
       }
 
-      return _DialogShell(
-        title: Text(title),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Huỷ')),
-          FilledButton(
-            style: danger ? FilledButton.styleFrom(backgroundColor: n.bad) : null,
-            onPressed: done,
-            child: Text(ok),
-          ),
-        ],
-        children: [
-          if (note != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Text(note, style: TextStyle(color: n.mut)),
+      return StatefulBuilder(
+        builder: (ctx, set) => ModalBody(
+          title: title,
+          icon: icon,
+          children: [
+            const SizedBox(height: 14),
+            if (note != null) ...[Text(note, style: TextStyle(color: n.mut)), const SizedBox(height: 12)],
+            Fl(
+              label,
+              TextField(
+                controller: c,
+                autofocus: true,
+                minLines: area ? 3 : 1,
+                maxLines: area ? 5 : 1,
+                maxLength: 300,
+                style: TextStyle(fontSize: 15, color: n.tx),
+                decoration: flInput(ctx).copyWith(counterText: ''),
+                onSubmitted: area ? null : (_) => done(),
+              ),
             ),
-          TextField(
-            controller: c,
-            autofocus: true,
-            minLines: area ? 3 : 1,
-            maxLines: area ? 5 : 1,
-            maxLength: 300,
-            decoration: InputDecoration(labelText: label, counterText: ''),
-            onSubmitted: area ? null : (_) => done(),
-          ),
-          if (hours) ...[
-            const SizedBox(height: 10),
-            DropdownButtonFormField<int>(
-              initialValue: h,
-              decoration: const InputDecoration(labelText: 'Thời hạn'),
-              items: const [
-                DropdownMenuItem(value: 1, child: Text('1 giờ')),
-                DropdownMenuItem(value: 4, child: Text('4 giờ')),
-                DropdownMenuItem(value: 24, child: Text('24 giờ')),
-                DropdownMenuItem(value: 72, child: Text('3 ngày')),
-              ],
-              onChanged: (v) => h = v ?? 24,
-            ),
+            if (hours) ...[
+              const SizedBox(height: 12),
+              Fl('Thời hạn', HrSelect('$h', const {'1': '1 giờ', '4': '4 giờ', '24': '24 giờ', '72': '3 ngày'}, (v) => set(() => h = int.parse(v)), height: 42, fontSize: 15, padLeft: 12)),
+            ],
+            formActions([Btn('Huỷ', onTap: () => Navigator.pop(ctx)), Btn(ok, kind: danger ? BtnKind.danger : BtnKind.primary, onTap: done)]),
           ],
-        ],
+        ),
       );
     },
   ); // shortcut: không dispose c (hộp còn chạy hiệu ứng đóng); bộ nhớ nhỏ, GC tự thu

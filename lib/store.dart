@@ -433,7 +433,7 @@ class Store extends ChangeNotifier {
     // Âm báo và thông báo hệ thống giống web: nhắc tên mình luôn kêu; tin khác chỉ kêu khi không đang xem cuộc trò chuyện đó và bật "Âm báo tin nhắn mới".
     if (m.userId != myId && isNew) {
       final dm = key.startsWith('d:'), ment = m.mentions.contains(myId);
-      final viewing = focused && key == conv && section == 'chat';
+      final viewing = focused && key == conv && (section == 'chat' || section == 'dm');
       if (ment) {
         Sfx.play('dm');
       } else if (!viewing) {

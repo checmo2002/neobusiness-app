@@ -54,6 +54,8 @@ dependencies:
   crypto: ^3.0.8
   package_info_plus: ^10.2.2
   cross_file: ^0.3.5+5
+  flutter_svg: ^2.5.1
+  window_manager: ^0.7.2
 
 dev_dependencies:
   flutter_test:
@@ -79,6 +81,7 @@ flutter:
   assets:
     - assets/icon.png
     - assets/sfx/
+    - assets/brand/
   fonts:
     - family: BeVietnamPro
       fonts:

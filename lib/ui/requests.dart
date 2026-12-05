@@ -2,27 +2,31 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'daily_kit.dart';
+import 'icons.dart';
+import 'settings.dart' show QrView;
 
 // Nhãn, biểu tượng, màu giống REQ_T của web
 const reqTypes = {
-  'leave': ('Nghỉ phép', Icons.wb_sunny_outlined, Color(0xFF14A38B)),
-  'sick': ('Nghỉ ốm', Icons.favorite_border, Color(0xFFE5484D)),
-  'unpaid': ('Nghỉ không lương', Icons.calendar_today_outlined, Color(0xFF64748B)),
-  'remote': ('Làm từ xa', Icons.public, Color(0xFF2F6BFF)),
-  'trip': ('Đi công tác', Icons.place_outlined, Color(0xFF0EA5E9)),
-  'late': ('Xin đi muộn', Icons.schedule, Color(0xFFE0884F)),
-  'early': ('Xin về sớm', Icons.logout, Color(0xFFD6409F)),
-  'ot': ('Tăng ca', Icons.bolt, Color(0xFF7C5CFF)),
-  'fix': ('Bổ sung công', Icons.edit_outlined, Color(0xFF1F9D55)),
-  'advance': ('Tạm ứng', Icons.monetization_on_outlined, Color(0xFFB7791F)),
-  'payment': ('Đề nghị thanh toán', Icons.credit_card, Color(0xFFD0313A)),
-  'purchase': ('Đề nghị mua sắm', Icons.shopping_cart_outlined, Color(0xFF9333EA)),
+  'leave': ('Nghỉ phép', 'sun', Color(0xFF14A38B)),
+  'sick': ('Nghỉ ốm', 'heart', Color(0xFFE5484D)),
+  'unpaid': ('Nghỉ không lương', 'calendar', Color(0xFF64748B)),
+  'remote': ('Làm từ xa', 'globe', Color(0xFF2F6BFF)),
+  'trip': ('Đi công tác', 'pin', Color(0xFF0EA5E9)),
+  'late': ('Xin đi muộn', 'clock', Color(0xFFE0884F)),
+  'early': ('Xin về sớm', 'logout', Color(0xFFD6409F)),
+  'ot': ('Tăng ca', 'bolt', Color(0xFF7C5CFF)),
+  'fix': ('Bổ sung công', 'edit', Color(0xFF1F9D55)),
+  'advance': ('Tạm ứng', 'coin', Color(0xFFB7791F)),
+  'payment': ('Đề nghị thanh toán', 'card', Color(0xFFD0313A)),
+  'purchase': ('Đề nghị mua sắm', 'cart', Color(0xFF9333EA)),
 };
 const moneyTypes = ['advance', 'payment', 'purchase'];
 const attReqTypes = ['late', 'early', 'ot', 'fix']; // gắn với chấm công, ẩn khi chấm công tắt
@@ -57,7 +61,7 @@ String thousands(num n) {
 String vnd(num n) => '${thousands(n)} ₫';
 String _when(int ms) {
   final t = DateTime.fromMillisecondsSinceEpoch(ms);
-  return '${hhmm(t)} ${t.day}/${t.month}/${t.year}';
+  return '${hhmm(t)}:${_p2(t.second)} ${t.day}/${t.month}/${t.year}'; // toLocaleString('vi-VN')
 }
 
 String reqRange(Map r) {
@@ -76,7 +80,6 @@ String reqDetail(Map r) {
   return '';
 }
 
-Color _warn(BuildContext c) => Theme.of(c).brightness == Brightness.dark ? const Color(0xFFF5B84A) : const Color(0xFFA35F00);
 bool _dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 
 final _watching = Expando<StreamSubscription>();
@@ -179,13 +182,13 @@ class _RequestsPageState extends State<RequestsPage> {
   int get _pending => (_me!['pending'] ?? 0) as int;
   bool get _canApprove => _pending > 0 || _canBoard;
 
-  List<(String, String, IconData)> _tabs() => !attOn
-      ? [('req', 'Đơn của tôi', Icons.edit_outlined), if (_canApprove) ('inbox', 'Duyệt đơn', Icons.check)]
+  List<(String, String, String)> _tabs() => !attOn
+      ? [('req', 'Đơn của tôi', 'edit'), if (_canApprove) ('inbox', 'Duyệt đơn', 'check')]
       : [
-          if (!_exempt) ...[('me', 'Của tôi', Icons.person_outline), ('req', 'Đơn từ', Icons.edit_outlined)],
-          if (_canApprove) ('inbox', 'Duyệt đơn', Icons.check),
-          if (_canBoard) ('board', 'Bảng công', Icons.grid_view),
-          if (_canHR) ('settings', 'Cài đặt', Icons.settings_outlined),
+          if (!_exempt) ...[('me', 'Của tôi', 'user'), ('req', 'Đơn từ', 'edit')],
+          if (_canApprove) ('inbox', 'Duyệt đơn', 'check'),
+          if (_canBoard) ('board', 'Bảng công', 'grid'),
+          if (_canHR) ('settings', 'Cài đặt', 'gear'),
         ];
 
   void _fixTab() {
@@ -249,7 +252,7 @@ class _RequestsPageState extends State<RequestsPage> {
   Future<void> _decide(int id, bool ok) async {
     var note = '';
     if (!ok) {
-      final v = await showDialog<String>(context: context, builder: (_) => const _RejectDialog());
+      final v = await askText(context, title: 'Từ chối đơn', icon: 'x', label: 'Lý do từ chối (người làm đơn sẽ thấy)', area: true, danger: true, ok: 'Từ chối');
       if (v == null || v.isEmpty) return;
       note = v;
     }
@@ -263,8 +266,12 @@ class _RequestsPageState extends State<RequestsPage> {
   Widget build(BuildContext context) {
     final n = context.neo;
     if (_me == null) {
-      return Center(
-        child: _err != null ? Text(_err!, style: TextStyle(color: n.bad)) : const CircularProgressIndicator(),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TopBar(s, attOn ? 'Chấm công' : 'Đơn từ', icon: attOn ? 'clock' : 'edit'),
+          Expanded(child: webEmpty(context, _err ?? 'Đang tải…')),
+        ],
       );
     }
     final me = _me!;
@@ -273,92 +280,35 @@ class _RequestsPageState extends State<RequestsPage> {
     final sub = !attOn
         ? 'Nghỉ phép, làm từ xa, công tác, tạm ứng, thanh toán, mua sắm'
         : '${_exempt ? 'Ban lãnh đạo không phải chấm công · ' : ''}${st['shift'] != null ? '${st['shift']}: ' : 'Giờ làm '}${st['start']} – ${st['end']} · ân hạn ${st['grace']} phút · ${(st['workdays'] as List).map((d) => wdn[d as int]).join(', ')}';
-    return LayoutBuilder(
-      builder: (context, c) {
-        final wide = c.maxWidth >= 760;
-        final pad = wide ? 24.0 : 14.0;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(pad, 16, pad, 4),
-              child: Row(
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(color: n.acc.withValues(alpha: .14), borderRadius: BorderRadius.circular(11)),
-                    child: Icon(attOn ? Icons.schedule : Icons.edit_outlined, color: n.acc, size: 20),
+    final wide = MediaQuery.sizeOf(context).width > 1100;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TopBar(
+          s,
+          title,
+          sub: sub,
+          icon: attOn ? 'clock' : 'edit',
+          actions: [if (attOn && _canHR && st['qr'] == true) Btn('Màn hình QR', icon: 'grid', onTap: _openKiosk)],
+        ),
+        AttTabs<String>([for (final t in _tabs()) (t.$1, t.$2, t.$3)], _tab, _go, badges: {'inbox': _pending}),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              padding: attBodyPad(context),
+              children: [
+                if (_err != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(_err!, style: TextStyle(color: n.bad)),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                        Text(sub, style: TextStyle(color: n.mut, fontSize: 13)),
-                      ],
-                    ),
-                  ),
-                  if (attOn && _canHR && st['qr'] == true)
-                    wide
-                        ? OutlinedButton.icon(onPressed: _openKiosk, icon: const Icon(Icons.qr_code_2, size: 18), label: const Text('Màn hình QR'))
-                        : IconButton(tooltip: 'Màn hình QR', onPressed: _openKiosk, icon: const Icon(Icons.qr_code_2)),
-                ],
-              ),
+                ..._body(wide),
+              ],
             ),
-            Container(
-              padding: EdgeInsets.symmetric(horizontal: pad - 8),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: n.line)),
-              ),
-              child: Wrap(
-                children: [
-                  for (final t in _tabs())
-                    InkWell(
-                      onTap: () => _go(t.$1),
-                      child: Container(
-                        height: 44,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        decoration: BoxDecoration(
-                          border: Border(bottom: BorderSide(color: _tab == t.$1 ? n.acc : Colors.transparent, width: 2)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(t.$3, size: 16, color: _tab == t.$1 ? n.tx : n.mut),
-                            const SizedBox(width: 6),
-                            Text(
-                              t.$2,
-                              style: TextStyle(fontWeight: FontWeight.w600, color: _tab == t.$1 ? n.tx : n.mut),
-                            ),
-                            if (t.$1 == 'inbox' && _pending > 0) ...[const SizedBox(width: 6), Badge(label: Text('$_pending'))],
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: _load,
-                child: ListView(
-                  padding: EdgeInsets.fromLTRB(pad, 18, pad, 40),
-                  children: [
-                    if (_err != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Text(_err!, style: TextStyle(color: n.bad)),
-                      ),
-                    ..._body(wide),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
   }
 
@@ -366,7 +316,7 @@ class _RequestsPageState extends State<RequestsPage> {
     'me' => _meTab(wide),
     'req' => _reqTab(wide),
     'inbox' => _inboxTab(),
-    'board' => _boardTab(wide),
+    'board' => _boardTab(),
     'settings' => [_Settings(s, (_me!['settings'] as Map).cast<String, dynamic>(), '${_me!['ip']}', key: ValueKey(jsonEncode(_me!['settings'])), onSaved: _load, toast: _toast)],
     _ => const [],
   };
@@ -379,18 +329,17 @@ class _RequestsPageState extends State<RequestsPage> {
     final sm = (me['summary'] as Map).cast<String, dynamic>();
     final leave = (me['leave'] as Map).cast<String, dynamic>();
     final left = (leave['total'] as num) - (leave['used'] as num);
-    final warn = _warn(context);
     final stats = [
-      ('Ngày công', fnum(sm['present'] as num), '/${sm['work']}', Icons.check, n.good),
-      ('Đi muộn', '${sm['late']}', ' lần · ${sm['lateMin']}′', Icons.schedule, warn),
-      ('Nghỉ có phép', fnum(sm['leave'] as num), ' ngày', Icons.wb_sunny_outlined, const Color(0xFF14A38B)),
-      ('Vắng không phép', '${sm['absent']}', ' ngày', Icons.error_outline, n.bad),
-      ('Phép năm còn', fnum(left), '/${fnum(leave['total'] as num)}', Icons.favorite_border, const Color(0xFFD6409F)),
-      ('Làm từ xa', '${sm['remote']}', ' ngày', Icons.public, const Color(0xFF2F6BFF)),
+      ('Ngày công', fnum(sm['present'] as num), '/${sm['work']}', 'check', n.good),
+      ('Đi muộn', '${sm['late']}', ' lần · ${sm['lateMin']}′', 'clock', n.warn),
+      ('Nghỉ có phép', fnum(sm['leave'] as num), ' ngày', 'sun', const Color(0xFF14A38B)),
+      ('Vắng không phép', '${sm['absent']}', ' ngày', 'alert', n.bad),
+      ('Phép năm còn', fnum(left), '/${fnum(leave['total'] as num)}', 'heart', const Color(0xFFD6409F)),
+      ('Làm từ xa', '${sm['remote']}', ' ngày', 'globe', const Color(0xFF2F6BFF)),
     ];
+    final cols = wide ? 3 : 2;
     final grid = LayoutBuilder(
       builder: (context, c) {
-        final cols = c.maxWidth >= 480 ? 3 : 2;
         final w = (c.maxWidth - 12 * (cols - 1)) / cols;
         return Wrap(
           spacing: 12,
@@ -411,16 +360,17 @@ class _RequestsPageState extends State<RequestsPage> {
                     Container(
                       width: 30,
                       height: 30,
+                      alignment: Alignment.center,
                       decoration: BoxDecoration(color: x.$5.withValues(alpha: .16), borderRadius: BorderRadius.circular(9)),
-                      child: Icon(x.$4, size: 16, color: x.$5),
+                      child: NeoIcon(x.$4, size: 16, color: x.$5),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 4),
                     Text.rich(
                       TextSpan(
                         children: [
                           TextSpan(
                             text: x.$2,
-                            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+                            style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: n.tx, fontFeatures: const [FontFeature.tabularFigures()]),
                           ),
                           TextSpan(
                             text: x.$3,
@@ -429,6 +379,7 @@ class _RequestsPageState extends State<RequestsPage> {
                         ],
                       ),
                     ),
+                    const SizedBox(height: 4),
                     Text(x.$1, style: TextStyle(color: n.mut, fontSize: 13)),
                   ],
                 ),
@@ -437,13 +388,13 @@ class _RequestsPageState extends State<RequestsPage> {
         );
       },
     );
-    final punch = _PunchCard(me: me, onPunch: _punch, toast: _toast, small: !wide);
+    final punch = _PunchCard(me: me, onPunch: _punch, toast: _toast, small: isPhone(context));
     return [
       if (wide)
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(width: 360, child: punch),
+            SizedBox(width: 380, child: punch),
             const SizedBox(width: 16),
             Expanded(child: grid),
           ],
@@ -454,28 +405,33 @@ class _RequestsPageState extends State<RequestsPage> {
         grid,
       ],
       const SizedBox(height: 16),
-      _panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_monthNav(me['month'] as String), const SizedBox(height: 10), ..._monthRows(me, st, wide)])),
+      WPanel(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              children: [
+                Ib('chevL', tip: 'Tháng trước', onTap: () => _shiftMonth(-1)),
+                Expanded(
+                  child: Text(
+                    monthName(me['month'] as String),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: n.tx),
+                  ),
+                ),
+                Ib('chevR', tip: 'Tháng sau', onTap: () => _shiftMonth(1)),
+              ],
+            ),
+          ),
+          ..._monthRows(me, st),
+        ],
+      ),
     ];
   }
 
-  Widget _monthNav(String month, {List<Widget> trailing = const []}) => Row(
-    children: [
-      IconButton(tooltip: 'Tháng trước', onPressed: () => _shiftMonth(-1), icon: const Icon(Icons.chevron_left)),
-      Expanded(
-        child: Text(
-          monthName(month),
-          textAlign: trailing.isEmpty ? TextAlign.center : TextAlign.start,
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-        ),
-      ),
-      if (trailing.isEmpty) IconButton(tooltip: 'Tháng sau', onPressed: () => _shiftMonth(1), icon: const Icon(Icons.chevron_right)),
-      ...trailing,
-    ],
-  );
-
-  List<Widget> _monthRows(Map<String, dynamic> me, Map<String, dynamic> st, bool wide) {
+  List<Widget> _monthRows(Map<String, dynamic> me, Map<String, dynamic> st) {
     final n = context.neo;
-    final warn = _warn(context);
+    final vw = MediaQuery.sizeOf(context).width;
     final byDay = {for (final r in (me['records'] as List).cast<Map>()) r['day'] as String: r};
     final reqs = (me['requests'] as List).cast<Map>().where((r) => r['status'] == 'approved').toList();
     final today = vnDay();
@@ -489,8 +445,8 @@ class _RequestsPageState extends State<RequestsPage> {
       final on = reqs.where((x) => (x['from'] as String).compareTo(d) <= 0 && (x['to'] as String).compareTo(d) >= 0).toList();
       final status = <Widget>[
         if (r != null) ...[
-          (r['late'] ?? 0) != 0 && !on.any((x) => x['type'] == 'late') ? _Chip('Muộn ${r['late']}′', warn) : _Chip('Đúng giờ', n.good),
-          if ((r['early'] ?? 0) != 0 && r['out'] != null && !on.any((x) => x['type'] == 'early')) _Chip('Về sớm ${r['early']}′', warn),
+          (r['late'] ?? 0) != 0 && !on.any((x) => x['type'] == 'late') ? WChip('Muộn ${r['late']}′', tone: 'warn') : const WChip('Đúng giờ', tone: 'good'),
+          if ((r['early'] ?? 0) != 0 && r['out'] != null && !on.any((x) => x['type'] == 'early')) WChip('Về sớm ${r['early']}′', tone: 'warn'),
         ] else if (!work)
           Text('Nghỉ cuối tuần', style: TextStyle(color: n.faint))
         else if (d.compareTo(today) > 0 || d.compareTo(joined) < 0 || on.isNotEmpty)
@@ -498,77 +454,75 @@ class _RequestsPageState extends State<RequestsPage> {
         else if (d == today)
           Text('Chưa chấm', style: TextStyle(color: n.faint))
         else
-          _Chip('Vắng', n.bad),
+          const WChip('Vắng', tone: 'bad'),
         for (final x in on) _Tag(x['type'] as String),
       ];
       final time = r == null
           ? const SizedBox.shrink()
           : Text.rich(
-              TextSpan(
-                children: [
-                  WidgetSpan(
-                    alignment: PlaceholderAlignment.middle,
-                    child: Icon(Icons.check, size: 13, color: n.good),
-                  ),
-                  TextSpan(text: ' ${(r['inHm'] as String).isEmpty ? '--:--' : r['inHm']} '),
-                  TextSpan(
-                    text: '→ ',
-                    style: TextStyle(color: n.faint),
-                  ),
-                  TextSpan(text: (r['outHm'] as String).isEmpty ? '--:--' : r['outHm'] as String),
-                ],
-              ),
-              style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
+              TextSpan(children: [
+                WidgetSpan(alignment: PlaceholderAlignment.middle, child: Padding(padding: const EdgeInsets.only(right: 4), child: NeoIcon('check', size: 13, color: n.good))),
+                TextSpan(text: '${(r['inHm'] as String).isEmpty ? '--:--' : r['inHm']} '),
+                TextSpan(text: '→ ', style: TextStyle(color: n.faint)),
+                TextSpan(text: (r['outHm'] as String).isEmpty ? '--:--' : r['outHm'] as String),
+              ]),
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.clip,
             );
       final meth = r == null ? '' : [punchMethod[r['inMethod']], r['note']].where((x) => x != null && '$x'.isNotEmpty).join(' · ');
       final dayTx = Text(fmtDay(d), style: const TextStyle(fontWeight: FontWeight.w700));
-      final odd = (i++).isOdd;
+      final even = (i++).isEven; // :nth-child(odd) của web
+      final isToday = d == today;
+      final statusW = Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: status);
       out.add(
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            color: d == today ? n.acc.withValues(alpha: .08) : (odd ? null : n.tx.withValues(alpha: .025)),
-            border: d == today ? Border(left: BorderSide(color: n.acc, width: 3)) : null,
-          ),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), color: isToday ? n.acc.withValues(alpha: .08) : (even ? n.tx.withValues(alpha: .025) : null)),
+          foregroundDecoration: isToday
+              ? BoxDecoration(
+                  border: Border(left: BorderSide(color: n.acc, width: 3)),
+                )
+              : null,
           child: DefaultTextStyle.merge(
-            style: TextStyle(fontSize: 14, color: work ? null : n.faint),
-            child: wide
+            style: TextStyle(fontSize: 14, color: work ? n.tx : n.faint, fontFeatures: const [FontFeature.tabularFigures()]),
+            child: vw <= 760
                 ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(width: 90, child: dayTx),
-                      SizedBox(width: 150, child: time),
-                      Expanded(child: Wrap(spacing: 6, runSpacing: 4, children: status)),
-                      SizedBox(
-                        width: 220,
-                        child: Text(
-                          meth,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: n.faint),
+                      SizedBox(width: 64, child: dayTx),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            time,
+                            if (status.any((w) => w is! SizedBox)) ...[const SizedBox(height: 4), statusW],
+                          ],
                         ),
                       ),
                     ],
                   )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                : Row(
                     children: [
-                      Row(
-                        children: [
-                          SizedBox(width: 80, child: dayTx),
-                          Expanded(child: time),
-                        ],
-                      ),
-                      if (status.any((w) => w is! SizedBox) || meth.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            ...status,
-                            if (meth.isNotEmpty) Text(meth, style: TextStyle(fontSize: 12, color: n.faint)),
-                          ],
+                      SizedBox(width: vw <= 1100 ? 80 : 90, child: dayTx),
+                      const SizedBox(width: 10),
+                      SizedBox(width: vw <= 1100 ? 130 : 150, child: time),
+                      const SizedBox(width: 10),
+                      Expanded(child: statusW),
+                      if (vw > 1100) ...[
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 220),
+                            child: Text(
+                              meth,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: n.faint),
+                            ),
+                          ),
                         ),
                       ],
                     ],
@@ -588,68 +542,77 @@ class _RequestsPageState extends State<RequestsPage> {
     final left = (leave['total'] as num) - (leave['used'] as num);
     final mine = (me['requests'] as List).cast<Map<String, dynamic>>();
     final types = reqTypes.keys.where((k) => attOn || !attReqTypes.contains(k)).toList();
-    final create = _panel(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('Tạo đơn', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, c) {
-              final cols = c.maxWidth >= 340 ? 4 : 2;
-              final w = (c.maxWidth - 8 * (cols - 1)) / cols;
-              return Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final k in types)
-                    SizedBox(
-                      width: w,
-                      child: _TypeBtn(k, on: _formType == k, onTap: () => setState(() => _formType = k)),
-                    ),
-                ],
+    final cols = isPhone(context) ? 2 : 4;
+    final create = WPanel(
+      title: 'Tạo đơn',
+      titleGap: 4,
+      children: [
+        LayoutBuilder(
+          builder: (context, c) {
+            final w = (c.maxWidth - 8 * (cols - 1)) / cols;
+            final rows = <Widget>[];
+            for (var k = 0; k < types.length; k += cols) {
+              if (k > 0) rows.add(const SizedBox(height: 8));
+              rows.add(
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var j = k; j < k + cols && j < types.length; j++) ...[
+                        if (j > k) const SizedBox(width: 8),
+                        SizedBox(
+                          width: w,
+                          child: _TypeBtn(types[j], on: _formType == types[j], onTap: () => setState(() => _formType = types[j])),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               );
+            }
+            return Column(children: rows);
+          },
+        ),
+        if (_formType != null) ...[
+          const SizedBox(height: 14),
+          _ReqForm(
+            _formType!,
+            key: ValueKey(_formType),
+            onSubmit: (body) async {
+              await s.api.post('/api/requests', body);
+              _toast('Đã gửi đơn, chờ duyệt');
+              setState(() => _formType = null);
+              _load();
             },
           ),
-          if (_formType != null) ...[
-            const SizedBox(height: 14),
-            _ReqForm(
-              _formType!,
-              key: ValueKey(_formType),
-              onSubmit: (body) async {
-                await s.api.post('/api/requests', body);
-                _toast('Đã gửi đơn, chờ duyệt');
-                setState(() => _formType = null);
-                _load();
-              },
+        ],
+      ],
+    );
+    final list = WPanel(
+      titleGap: 4,
+      padding: EdgeInsets.fromLTRB(20, 20, 20, mine.isEmpty ? 20 : 12),
+      titleWidget: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: 'Đơn của tôi ',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: n.tx),
+            ),
+            TextSpan(
+              text: '· còn ${fnum(left)}/${fnum(leave['total'] as num)} ngày phép năm ${vnDay().substring(0, 4)}',
+              style: TextStyle(color: n.faint, fontSize: 14, fontWeight: FontWeight.w500),
             ),
           ],
-        ],
+        ),
       ),
-    );
-    final list = _panel(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text.rich(
-            TextSpan(
-              children: [
-                const TextSpan(
-                  text: 'Đơn của tôi ',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                ),
-                TextSpan(
-                  text: '· còn ${fnum(left)}/${fnum(leave['total'] as num)} ngày phép năm ${vnDay().substring(0, 4)}',
-                  style: TextStyle(color: n.faint, fontSize: 13),
-                ),
-              ],
-            ),
+      children: [
+        if (mine.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Text('Bạn chưa có đơn nào.', style: TextStyle(color: n.mut)),
           ),
-          const SizedBox(height: 12),
-          if (mine.isEmpty) Text('Bạn chưa có đơn nào.', style: TextStyle(color: n.mut)),
-          for (final r in mine) _ReqCard(s, r, approver: false, onCancel: () => _cancel(r['id'] as int)),
-        ],
-      ),
+        for (final r in mine) _ReqCard(s, r, approver: false, onCancel: () => _cancel(r['id'] as int)),
+      ],
     );
     if (!wide) return [create, const SizedBox(height: 16), list];
     return [
@@ -667,40 +630,27 @@ class _RequestsPageState extends State<RequestsPage> {
   // ------------------------------------------------ Duyệt đơn
   List<Widget> _inboxTab() {
     final n = context.neo;
-    if (_inbox == null) {
-      return [
-        Center(
-          child: Text('Đang tải…', style: TextStyle(color: n.mut)),
-        ),
-      ];
-    }
+    if (_inbox == null) return [webEmpty(context, 'Đang tải…')];
     final pend = _inbox!.where((r) => r['status'] == 'pending').toList();
     final done = _inbox!.where((r) => r['status'] != 'pending').take(40).toList();
     Widget card(Map<String, dynamic> r) => _ReqCard(s, r, approver: true, onDecide: (ok) => _decide(r['id'] as int, ok));
     return [
-      _panel(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Chờ duyệt · ${pend.length}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 12),
-            if (pend.isEmpty) Text('Không có đơn nào chờ bạn duyệt. 🎉', style: TextStyle(color: n.mut)),
-            ...pend.map(card),
-          ],
-        ),
+      WPanel(
+        title: 'Chờ duyệt · ${pend.length}',
+        titleGap: 4,
+        padding: EdgeInsets.fromLTRB(20, 20, 20, pend.isEmpty ? 20 : 12),
+        children: [
+          if (pend.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Text('Không có đơn nào chờ bạn duyệt. 🎉', style: TextStyle(color: n.mut)),
+            ),
+          ...pend.map(card),
+        ],
       ),
       if (done.isNotEmpty) ...[
         const SizedBox(height: 16),
-        _panel(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('Đã xử lý gần đây', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 12),
-              ...done.map(card),
-            ],
-          ),
-        ),
+        WPanel(title: 'Đã xử lý gần đây', titleGap: 4, padding: const EdgeInsets.fromLTRB(20, 20, 20, 12), children: [...done.map(card)]),
       ],
     ];
   }
@@ -743,10 +693,9 @@ class _RequestsPageState extends State<RequestsPage> {
   (Color?, Color?) _cellColors(String cls) {
     final n = context.neo;
     final dk = _dark(context);
-    final warn = _warn(context);
     return switch (cls) {
       'ok' => (n.good, null),
-      'late' => (dk ? const Color(0xFFFFB35C) : const Color(0xFFB86E1C), warn.withValues(alpha: .18)),
+      'late' => (dk ? const Color(0xFFFFB35C) : const Color(0xFFB86E1C), n.warn.withValues(alpha: .18)),
       'leave' => (dk ? const Color(0xFF3DD6BD) : const Color(0xFF0E8574), const Color(0xFF14A38B).withValues(alpha: .16)),
       'remote' => (dk ? const Color(0xFF7FA8FF) : const Color(0xFF2F6BFF), const Color(0xFF2F6BFF).withValues(alpha: .12)),
       'absent' => (n.bad, n.bad.withValues(alpha: .10)),
@@ -755,7 +704,7 @@ class _RequestsPageState extends State<RequestsPage> {
     };
   }
 
-  Widget _cellBox(String cls, String txt, {bool pend = false, double? w, double h = 38, String? tip, VoidCallback? onTap}) {
+  Widget _cellBox(String cls, String txt, {bool pend = false, double? w, double h = 38, String? tip, VoidCallback? onTap, double fs = 12, double radius = 0}) {
     final (fg, bg) = _cellColors(cls);
     Widget box = Container(
       width: w,
@@ -763,30 +712,29 @@ class _RequestsPageState extends State<RequestsPage> {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: bg,
-        border: pend ? Border.all(color: _warn(context).withValues(alpha: .7), width: 2) : null,
-        borderRadius: w == null ? null : BorderRadius.circular(5),
+        border: pend ? Border.all(color: context.neo.warn.withValues(alpha: .7), width: 2) : null,
+        borderRadius: radius == 0 ? null : BorderRadius.circular(radius),
       ),
       child: Text(
         txt,
         maxLines: 1,
         overflow: TextOverflow.clip,
-        style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 12),
+        style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: fs),
       ),
     );
-    if (onTap != null) box = InkWell(onTap: onTap, child: box);
+    if (onTap != null) {
+      box = MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(onTap: onTap, child: box),
+      );
+    }
     return tip == null || tip.isEmpty ? box : Tooltip(message: tip, child: box);
   }
 
-  List<Widget> _boardTab(bool wide) {
+  List<Widget> _boardTab() {
     final n = context.neo;
     final b = _board;
-    if (b == null) {
-      return [
-        Center(
-          child: Text('Đang tải…', style: TextStyle(color: n.mut)),
-        ),
-      ];
-    }
+    if (b == null) return [webEmpty(context, 'Đang tải…')];
     final days = _days(b['from'] as String, b['to'] as String);
     final rec = {for (final r in (b['records'] as List).cast<Map>()) '${r['userId']}|${r['day']}': r};
     final today = vnDay();
@@ -799,41 +747,56 @@ class _RequestsPageState extends State<RequestsPage> {
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(tooltip: 'Tháng trước', onPressed: () => _shiftMonth(-1), icon: const Icon(Icons.chevron_left)),
-            Text(monthName(b['month'] as String), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-            IconButton(tooltip: 'Tháng sau', onPressed: () => _shiftMonth(1), icon: const Icon(Icons.chevron_right)),
-          ],
+        Ib('chevL', tip: 'Tháng trước', onTap: () => _shiftMonth(-1)),
+        Text(
+          monthName(b['month'] as String),
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: n.tx),
         ),
+        Ib('chevR', tip: 'Tháng sau', onTap: () => _shiftMonth(1)),
+      ],
+    );
+    final tools = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
         if (canEdit || s.departments.length > 1)
-          SizedBox(
-            width: 220,
-            child: DropdownButtonFormField<String>(
-              initialValue: _boardDept,
-              isExpanded: true,
-              decoration: const InputDecoration(isDense: true),
-              items: [
-                const DropdownMenuItem(value: '', child: Text('Tất cả phòng ban')),
-                for (final d in s.departments)
-                  DropdownMenuItem(
-                    value: '${d['id']}',
-                    child: Text(d['name'] as String? ?? '', overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: (v) {
-                _boardDept = v ?? '';
-                _load();
-              },
+          Container(
+            height: 40,
+            padding: const EdgeInsets.only(left: 10, right: 6),
+            decoration: BoxDecoration(
+              color: n.card2,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: n.line),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: _boardDept,
+                isDense: true,
+                dropdownColor: n.card,
+                icon: Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: NeoIcon('chevD', size: 14, color: n.tx),
+                ),
+                style: TextStyle(fontSize: 14, color: n.tx, fontFamily: 'BeVietnamPro'),
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('Tất cả phòng ban')),
+                  for (final d in s.departments) DropdownMenuItem(value: '${d['id']}', child: Text(d['name'] as String? ?? '')),
+                ],
+                onChanged: (v) {
+                  _boardDept = v ?? '';
+                  _load();
+                },
+              ),
             ),
           ),
-        OutlinedButton.icon(onPressed: () => _csv(b), icon: const Icon(Icons.download, size: 18), label: const Text('Xuất Excel (CSV)')),
+        Btn('Xuất Excel (CSV)', icon: 'download', iconSize: 15, onTap: () => _csv(b)),
       ],
     );
     final legend = Wrap(
       spacing: 14,
       runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         for (final x in [
           ('ok', '✓', 'Đi làm'),
@@ -846,7 +809,7 @@ class _RequestsPageState extends State<RequestsPage> {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _cellBox(x.$1, x.$2, pend: x.$1 == 'pend', w: 24, h: 20),
+              _cellBox(x.$1, x.$2, pend: x.$1 == 'pend', w: 24, h: 20, fs: 11, radius: 5),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(x.$3, style: TextStyle(fontSize: 12, color: n.mut)),
@@ -857,115 +820,141 @@ class _RequestsPageState extends State<RequestsPage> {
       ],
     );
     VoidCallback? edit(Map u, String d) => canEdit ? () => _boardEdit(b, u, d) : null;
-    Widget nameCell(Map<String, dynamic> u) => Row(
-      children: [
-        Avatar(s, s.users[u['id']] ?? User(u), size: 24),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                u['name'] as String,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-              ),
-              Text(
-                dept(u['deptId']),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: n.faint, fontSize: 11),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
+    final line = n.line.withValues(alpha: .7);
+    const rowH = 42.0, headH = 40.0, nameW = 190.0;
+    final th = TextStyle(fontWeight: FontWeight.w700, color: n.mut, fontSize: 12);
     final warnTx = _dark(context) ? const Color(0xFFFFB35C) : const Color(0xFFB86E1C);
+    Widget bs(Object v, [Color? col]) => Container(
+      height: rowH,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: line)),
+      ),
+      child: Text(
+        '$v',
+        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: col ?? n.tx, fontFeatures: const [FontFeature.tabularFigures()]),
+      ),
+    );
+    // cột tên đứng yên (position:sticky của web), phần ngày cuộn ngang
+    final names = Container(
+      width: nameW,
+      decoration: BoxDecoration(
+        color: n.card,
+        border: Border(right: BorderSide(color: n.line)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            height: headH,
+            color: n.card2,
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text('Nhân viên', style: th),
+          ),
+          for (final u in users)
+            Container(
+              height: rowH,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: line)),
+              ),
+              child: Row(
+                children: [
+                  Avatar(s, s.users[u['id']] ?? User(u), size: 24),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          u['name'] as String,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: n.tx),
+                        ),
+                        Text(
+                          dept(u['deptId']),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: n.faint, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
     final table = LayoutBuilder(
       builder: (context, c) {
-        const nameW = 190.0, sumW = 46.0;
-        final cellW = (c.maxWidth - 2 - nameW - sumW * 4) / days.length;
-        if (users.isEmpty) {
-          return Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text('Không có ai.', style: TextStyle(color: n.mut)),
-          );
-        }
-        if (!wide || cellW < 22) {
-          // màn hẹp: mỗi người một thẻ, các ngày xuống dòng thay vì cuộn ngang
-          return Column(
-            children: [
-              for (final u in users)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: n.card,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: n.line),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      nameCell(u),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 10,
+        final avail = c.maxWidth - 2 - nameW;
+        final cellW = ((avail - 4 * 52) / days.length).clamp(30.0, 80.0);
+        final dayCols = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              height: headH,
+              color: n.card2,
+              child: Row(
+                children: [
+                  for (final d in days)
+                    Container(
+                      width: cellW,
+                      decoration: d == today
+                          ? BoxDecoration(
+                              border: Border(bottom: BorderSide(color: n.acc, width: 2)),
+                            )
+                          : null,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Text('Công ${fnum(u['summary']['present'] as num)}/${u['summary']['work']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
                           Text(
-                            'Muộn ${u['summary']['late']}',
-                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: u['summary']['late'] != 0 ? warnTx : null),
+                            wdn[_wd(d)],
+                            style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: n.faint),
                           ),
-                          Text('Phép ${fnum(u['summary']['leave'] as num)}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                          Text(
-                            'Vắng ${u['summary']['absent']}',
-                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: u['summary']['absent'] != 0 ? n.bad : null),
-                          ),
+                          Text('${int.parse(d.substring(8))}', style: th.copyWith(color: d == today ? n.acct : (workdays.contains(_wd(d)) ? n.mut : n.faint))),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 3,
-                        runSpacing: 3,
-                        children: [
-                          for (final d in days)
-                            Builder(
-                              builder: (_) {
-                                final x = _cell(b, u, d, rec, today);
-                                return SizedBox(
-                                  width: 34,
-                                  child: Column(
-                                    children: [
-                                      Text(
-                                        '${int.parse(d.substring(8))}',
-                                        style: TextStyle(fontSize: 10, color: d == today ? n.acct : n.faint, fontWeight: FontWeight.w600),
-                                      ),
-                                      _cellBox(x.cls, x.txt, pend: x.pend, w: 34, h: 28, tip: '${fmtDay(d)}${x.tip.isEmpty ? '' : ': ${x.tip}'}', onTap: edit(u, d)),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
-                        ],
+                    ),
+                  for (final h in ['Công', 'Muộn', 'Phép', 'Vắng'])
+                    Container(
+                      constraints: const BoxConstraints(minWidth: 52),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      alignment: Alignment.center,
+                      child: Text(h, style: th),
+                    ),
+                ],
+              ),
+            ),
+            for (final u in users)
+              Container(
+                color: n.card,
+                child: Row(
+                  children: [
+                    for (final d in days)
+                      Container(
+                        decoration: BoxDecoration(
+                          border: Border(bottom: BorderSide(color: line)),
+                        ),
+                        child: Builder(
+                          builder: (_) {
+                            final x = _cell(b, u, d, rec, today);
+                            return _cellBox(x.cls, x.txt, pend: x.pend, w: cellW, h: rowH - 1, tip: '${fmtDay(d)}${x.tip.isEmpty ? '' : ': ${x.tip}'}', onTap: edit(u, d));
+                          },
+                        ),
                       ),
-                    ],
-                  ),
+                    ConstrainedBox(constraints: const BoxConstraints(minWidth: 52), child: bs('${fnum(u['summary']['present'] as num)}/${u['summary']['work']}')),
+                    ConstrainedBox(constraints: const BoxConstraints(minWidth: 52), child: bs(u['summary']['late'] as Object, u['summary']['late'] != 0 ? warnTx : null)),
+                    ConstrainedBox(constraints: const BoxConstraints(minWidth: 52), child: bs(fnum(u['summary']['leave'] as num))),
+                    ConstrainedBox(constraints: const BoxConstraints(minWidth: 52), child: bs(u['summary']['absent'] as Object, u['summary']['absent'] != 0 ? n.bad : null)),
+                  ],
                 ),
-            ],
-          );
-        }
-        TextStyle th = TextStyle(fontWeight: FontWeight.w700, color: n.mut, fontSize: 12);
-        Widget sum(Object v, [Color? col]) => SizedBox(
-          width: sumW,
-          child: Text(
-            '$v',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: col),
-          ),
+              ),
+          ],
         );
         return Container(
           decoration: BoxDecoration(
@@ -973,84 +962,35 @@ class _RequestsPageState extends State<RequestsPage> {
             borderRadius: BorderRadius.circular(12),
           ),
           clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              Container(
-                color: n.card2,
-                height: 40,
-                child: Row(
+          child: users.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text('Không có ai.', style: TextStyle(color: n.mut)),
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(
-                      width: nameW,
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 10),
-                        child: Text('Nhân viên', style: th),
-                      ),
+                    names,
+                    Expanded(
+                      child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: dayCols),
                     ),
-                    for (final d in days)
-                      Container(
-                        width: cellW,
-                        decoration: d == today
-                            ? BoxDecoration(
-                                border: Border(bottom: BorderSide(color: n.acc, width: 2)),
-                              )
-                            : null,
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              wdn[_wd(d)],
-                              style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: n.faint),
-                            ),
-                            Text('${int.parse(d.substring(8))}', style: th.copyWith(color: d == today ? n.acct : (workdays.contains(_wd(d)) ? n.mut : n.faint))),
-                          ],
-                        ),
-                      ),
-                    for (final h in ['Công', 'Muộn', 'Phép', 'Vắng'])
-                      SizedBox(
-                        width: sumW,
-                        child: Text(h, textAlign: TextAlign.center, style: th),
-                      ),
                   ],
                 ),
-              ),
-              for (final u in users)
-                Container(
-                  decoration: BoxDecoration(
-                    color: n.card,
-                    border: Border(top: BorderSide(color: n.line.withValues(alpha: .7))),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: nameW,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          border: Border(right: BorderSide(color: n.line)),
-                        ),
-                        child: nameCell(u),
-                      ),
-                      for (final d in days)
-                        Builder(
-                          builder: (_) {
-                            final x = _cell(b, u, d, rec, today);
-                            return _cellBox(x.cls, x.txt, pend: x.pend, w: cellW, tip: '${fmtDay(d)}${x.tip.isEmpty ? '' : ': ${x.tip}'}', onTap: edit(u, d));
-                          },
-                        ),
-                      sum('${fnum(u['summary']['present'] as num)}/${u['summary']['work']}'),
-                      sum(u['summary']['late'] as Object, u['summary']['late'] != 0 ? warnTx : null),
-                      sum(fnum(u['summary']['leave'] as num)),
-                      sum(u['summary']['absent'] as Object, u['summary']['absent'] != 0 ? n.bad : null),
-                    ],
-                  ),
-                ),
-            ],
-          ),
         );
       },
     );
     return [
-      _panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [controls, const SizedBox(height: 10), legend, const SizedBox(height: 12), table])),
+      WPanel(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [controls, tools]),
+          ),
+          legend,
+          const SizedBox(height: 10),
+          table,
+        ],
+      ),
     ];
   }
 
@@ -1094,30 +1034,23 @@ class _RequestsPageState extends State<RequestsPage> {
 
   Future<void> _boardEdit(Map b, Map u, String day) async {
     final r = (b['records'] as List).cast<Map>().where((x) => x['userId'] == u['id'] && x['day'] == day).firstOrNull;
-    final ok = await showDialog<bool>(context: context, builder: (_) => _EditDay(s, u, day, r));
+    final ok = await showWebModal<bool>(context, builder: (_) => _EditDay(s, u, day, r));
     if (ok == true) {
       _toast('Đã sửa công');
       _load();
     }
   }
 
-  void _openKiosk() => Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => _Kiosk(s)));
-
-  Widget _panel(Widget child) {
-    final n = context.neo;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: n.side,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: n.line),
-      ),
-      child: child,
-    );
-  }
+  void _openKiosk() => Navigator.of(context).push(
+    PageRouteBuilder(
+      opaque: true,
+      pageBuilder: (_, _, _) => _Kiosk(s),
+      transitionsBuilder: (_, a, _, c) => FadeTransition(opacity: a, child: c),
+    ),
+  );
 }
 
-// ---------------------------------------------------------------- nút chấm công
+// ---------------------------------------------------------------- nút chấm công (.punch-card)
 class _PunchCard extends StatefulWidget {
   const _PunchCard({required this.me, required this.onPunch, required this.toast, required this.small});
   final Map<String, dynamic> me;
@@ -1131,7 +1064,7 @@ class _PunchCard extends StatefulWidget {
 class _PunchCardState extends State<_PunchCard> {
   final _code = TextEditingController();
   final _codeFocus = FocusNode();
-  bool _busy = false;
+  bool _busy = false, _hover = false;
   Timer? _tick;
 
   @override
@@ -1160,54 +1093,50 @@ class _PunchCardState extends State<_PunchCard> {
     final me = widget.me;
     final st = (me['settings'] as Map).cast<String, dynamic>();
     final t = me['today'] as Map?;
-    final (label, color, hint, ic) = t == null
-        ? ('Chấm công vào', n.good, me['todayIsWorkday'] == true ? 'Giờ vào ${st['start']}' : 'Hôm nay không phải ngày làm việc', Icons.check)
+    final done = t != null && t['out'] != null;
+    final (label, pc, hint, ic) = t == null
+        ? ('Chấm công vào', n.good, me['todayIsWorkday'] == true ? 'Giờ vào ${st['start']}' : 'Hôm nay không phải ngày làm việc', 'check')
         : t['out'] == null
-        ? ('Chấm công ra', const Color(0xFFE0884F), 'Đã vào lúc ${t['inHm']}${(t['late'] ?? 0) != 0 ? ' · muộn ${t['late']} phút' : ''}', Icons.logout)
-        : ('Chấm lại giờ ra', n.acc, 'Vào ${t['inHm']} · Ra ${t['outHm']}', Icons.logout);
+        ? ('Chấm công ra', const Color(0xFFE0884F), 'Đã vào lúc ${t['inHm']}${(t['late'] ?? 0) != 0 ? ' · muộn ${t['late']} phút' : ''}', 'logout')
+        : ('Chấm lại giờ ra', n.acc, 'Vào ${t['inHm']} · Ra ${t['outHm']}', 'logout');
     final ipOk = me['ipOk'] == true, anywhere = st['anywhere'] == true, qr = st['qr'] == true;
     final needQr = !ipOk && !anywhere && qr;
     final how = ipOk
-        ? _Chip('Đang ở WiFi công ty', n.good, icon: Icons.wifi)
+        ? const WChip('Đang ở WiFi công ty', tone: 'good', icon: 'wifi')
         : anywhere
-        ? _Chip('Chấm ở đâu cũng được', n.mut, icon: Icons.public)
+        ? const WChip('Chấm ở đâu cũng được', icon: 'globe')
         : qr
-        ? _Chip('Ngoài WiFi công ty: quét mã QR ở màn hình chấm công', _warn(context), icon: Icons.qr_code_2)
-        : _Chip('Hãy kết nối WiFi công ty', n.bad, icon: Icons.wifi);
+        ? const WChip('Ngoài WiFi công ty: quét mã QR ở màn hình chấm công', tone: 'warn', icon: 'grid')
+        : const WChip('Hãy kết nối WiFi công ty', tone: 'bad', icon: 'wifi');
     final size = widget.small ? 130.0 : 150.0;
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 22, 20, 22),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: n.line),
-        gradient: RadialGradient(center: Alignment.topCenter, radius: 1.2, colors: [Color.alphaBlend(color.withValues(alpha: .18), n.card), n.card]),
+        gradient: RadialGradient(center: Alignment.topCenter, radius: 1.1, colors: [mix(pc, .18, n.card), n.card]),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             vnHm(),
-            style: TextStyle(fontSize: widget.small ? 38 : 46, fontWeight: FontWeight.w800, height: 1, fontFeatures: const [FontFeature.tabularFigures()]),
+            style: TextStyle(fontSize: widget.small ? 38 : 46, fontWeight: FontWeight.w800, height: 1, letterSpacing: -.9, color: n.tx, fontFeatures: const [FontFeature.tabularFigures()]),
           ),
           const SizedBox(height: 6),
           Text(
             fmtDay(vnDay()),
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: n.mut),
           ),
-          const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.all(5),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: color.withValues(alpha: t != null && t['out'] != null ? .2 : .5), width: 3),
-            ),
-            child: Material(
-              shape: const CircleBorder(),
-              clipBehavior: Clip.antiAlias,
-              color: color,
-              elevation: 8,
-              shadowColor: color.withValues(alpha: .6),
-              child: InkWell(
+          const SizedBox(height: 20),
+          Semantics(
+            button: true,
+            label: label,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onEnter: (_) => setState(() => _hover = true),
+              onExit: (_) => setState(() => _hover = false),
+              child: GestureDetector(
                 onTap: _busy
                     ? null
                     : () {
@@ -1218,20 +1147,45 @@ class _PunchCardState extends State<_PunchCard> {
                         }
                         _go();
                       },
-                child: Container(
-                  width: size,
-                  height: size,
-                  decoration: BoxDecoration(
-                    gradient: RadialGradient(center: const Alignment(-.3, -.4), colors: [Color.lerp(color, Colors.white, .3)!, color]),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                child: AnimatedScale(
+                  scale: _hover ? 1.04 : 1,
+                  duration: const Duration(milliseconds: 120),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.center,
                     children: [
-                      Icon(ic, size: 34, color: Colors.white),
-                      const SizedBox(height: 6),
-                      Text(
-                        label,
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15),
+                      // .pb-ring
+                      Positioned(
+                        left: -8,
+                        top: -8,
+                        right: -8,
+                        bottom: -8,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: pc.withValues(alpha: done ? .2 : .5), width: 3),
+                          ),
+                        ),
+                      ),
+                      Container(
+                        width: size,
+                        height: size,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(center: const Alignment(-.3, -.4), colors: [mix(pc, .7, Colors.white), pc]),
+                          boxShadow: [BoxShadow(color: pc.withValues(alpha: .45), blurRadius: 40, offset: const Offset(0, 14))],
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            NeoIcon(ic, size: 34, color: Colors.white),
+                            const SizedBox(height: 6),
+                            Text(
+                              label,
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -1243,28 +1197,31 @@ class _PunchCardState extends State<_PunchCard> {
           Text(
             hint,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.w700),
+            style: TextStyle(fontWeight: FontWeight.w700, color: n.tx),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           how,
           if (needQr) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
-                  child: TextField(
-                    controller: _code,
-                    focusNode: _codeFocus,
-                    keyboardType: TextInputType.number,
-                    maxLength: 6,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 18, letterSpacing: 4),
-                    decoration: const InputDecoration(hintText: 'Nhập mã 6 số', counterText: '', isDense: true),
-                    onSubmitted: (v) => _go(v),
+                  child: SizedBox(
+                    height: 40,
+                    child: TextField(
+                      controller: _code,
+                      focusNode: _codeFocus,
+                      keyboardType: TextInputType.number,
+                      maxLength: 6,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 18, letterSpacing: 3.6, color: n.tx),
+                      decoration: flInput(context, hint: 'Nhập mã 6 số', dense: true).copyWith(counterText: ''),
+                      onSubmitted: (v) => _go(v),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                OutlinedButton(onPressed: _busy ? null : () => _go(_code.text), child: const Text('Chấm bằng mã')),
+                Btn('Chấm bằng mã', onTap: _busy ? null : () => _go(_code.text)),
               ],
             ),
           ],
@@ -1274,40 +1231,47 @@ class _PunchCardState extends State<_PunchCard> {
   }
 }
 
-// ---------------------------------------------------------------- loại đơn, thẻ đơn
-class _TypeBtn extends StatelessWidget {
+// ---------------------------------------------------------------- loại đơn (.rt), thẻ đơn (.req-card)
+class _TypeBtn extends StatefulWidget {
   const _TypeBtn(this.type, {required this.on, required this.onTap});
   final String type;
   final bool on;
   final VoidCallback onTap;
   @override
+  State<_TypeBtn> createState() => _TypeBtnState();
+}
+
+class _TypeBtnState extends State<_TypeBtn> {
+  bool _hover = false;
+  @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    final (l, i, c) = reqTypes[type]!;
-    return Material(
-      color: on ? Color.alphaBlend(c.withValues(alpha: .12), n.card) : n.card,
+    final (l, i, c) = reqTypes[widget.type]!;
+    final on = widget.on;
+    // InkWell: bài thử tìm nút loại đơn qua InkWell
+    return InkWell(
+      onTap: widget.onTap,
+      onHover: (v) => setState(() => _hover = v),
       borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: on ? c : n.line, width: on ? 2 : 1),
-          ),
-          child: Column(
-            children: [
-              Icon(i, size: 20, color: c),
-              const SizedBox(height: 6),
-              Text(
-                l,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, height: 1.2),
-              ),
-            ],
-          ),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+        decoration: BoxDecoration(
+          color: on ? mix(c, .12, n.card) : n.card,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: on || _hover ? c : n.line),
+          boxShadow: on ? [BoxShadow(color: c.withValues(alpha: .2), spreadRadius: 3)] : null,
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            NeoIcon(i, size: 18, color: c),
+            const SizedBox(height: 6),
+            Text(
+              l,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, height: 1.25, color: n.tx),
+            ),
+          ],
         ),
       ),
     );
@@ -1324,14 +1288,8 @@ class _ReqCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    final (l, i, c) = reqTypes[r['type']] ?? ('${r['typeName'] ?? r['type']}', Icons.description_outlined, n.mut);
+    final (l, i, c) = reqTypes[r['type']] ?? ('${r['typeName'] ?? r['type']}', 'edit', n.mut);
     final (sl, sc) = reqStatus[r['status']] ?? ('${r['status']}', '');
-    final stColor = switch (sc) {
-      'warn' => _warn(context),
-      'good' => n.good,
-      'bad' => n.bad,
-      _ => n.mut,
-    };
     final u = s.userById(r['userId'] as int);
     final ap = r['approverId'] == null ? null : s.userById(r['approverId'] as int);
     final dept = s.departments.where((d) => d['id'] == u.deptId).firstOrNull?['name'] as String? ?? '';
@@ -1341,26 +1299,10 @@ class _ReqCard extends StatelessWidget {
         ? <Widget>[]
         : approver
         ? [
-            FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: n.good, minimumSize: const Size(0, 36)),
-              onPressed: () => onDecide!(true),
-              icon: const Icon(Icons.check, size: 16),
-              label: const Text('Duyệt'),
-            ),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(foregroundColor: n.bad, minimumSize: const Size(0, 36)),
-              onPressed: () => onDecide!(false),
-              icon: const Icon(Icons.close, size: 16),
-              label: const Text('Từ chối'),
-            ),
+            Btn('Duyệt', icon: 'check', iconSize: 14, small: true, kind: BtnKind.good, onTap: () => onDecide!(true)),
+            Btn('Từ chối', icon: 'x', iconSize: 14, small: true, kind: BtnKind.danger, onTap: () => onDecide!(false)),
           ]
-        : [
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 36)),
-              onPressed: onCancel,
-              child: const Text('Huỷ đơn'),
-            ),
-          ];
+        : [Btn('Huỷ đơn', small: true, onTap: onCancel)];
     final main = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1369,33 +1311,55 @@ class _ReqCard extends StatelessWidget {
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            if (approver) ...[Avatar(s, u, size: 22), Text('${u.name} ·', style: const TextStyle(fontWeight: FontWeight.w700))],
-            Text(l, style: const TextStyle(fontWeight: FontWeight.w700)),
-            _Chip(sl, stColor),
+            if (approver) ...[
+              Avatar(s, u, size: 22),
+              Text(
+                '${u.name} ·',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: n.tx),
+              ),
+            ],
+            Text(
+              l,
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: n.tx),
+            ),
+            WChip(sl, tone: sc.isEmpty ? null : sc),
           ],
         ),
         const SizedBox(height: 3),
-        Text('${reqRange(r)}${detail.isNotEmpty ? ' · $detail' : ''}${approver && dept.isNotEmpty ? ' · $dept' : ''}', style: TextStyle(fontSize: 13, color: n.mut)),
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: '${reqRange(r)}${detail.isNotEmpty ? ' · $detail' : ''}'),
+              if (approver && dept.isNotEmpty)
+                TextSpan(
+                  text: ' · $dept',
+                  style: TextStyle(color: n.faint),
+                ),
+            ],
+          ),
+          style: TextStyle(fontSize: 13, color: n.mut),
+        ),
         const SizedBox(height: 3),
-        Text('${r['reason'] ?? ''}', style: const TextStyle(fontSize: 14)),
+        Text('${r['reason'] ?? ''}', style: TextStyle(fontSize: 14, color: n.tx)),
         const SizedBox(height: 3),
         if (!pending && ap != null)
-          Text.rich(
-            TextSpan(
-              children: [
-                WidgetSpan(
-                  alignment: PlaceholderAlignment.middle,
-                  child: Icon(r['status'] == 'approved' ? Icons.check : Icons.close, size: 13, color: n.mut),
+          Row(
+            children: [
+              NeoIcon(r['status'] == 'approved' ? 'check' : 'x', size: 13, color: n.mut),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  '${ap.name} · ${r['decidedAt'] == null ? '' : _when(r['decidedAt'] as int)}${'${r['decideNote'] ?? ''}'.isNotEmpty ? ' · “${r['decideNote']}”' : ''}',
+                  style: TextStyle(fontSize: 12, color: n.mut),
                 ),
-                TextSpan(text: ' ${ap.name} · ${r['decidedAt'] == null ? '' : _when(r['decidedAt'] as int)}${'${r['decideNote'] ?? ''}'.isNotEmpty ? ' · “${r['decideNote']}”' : ''}'),
-              ],
-            ),
-            style: TextStyle(fontSize: 12, color: n.mut),
+              ),
+            ],
           )
         else
           Text('Gửi ${_when(r['at'] as int)}', style: TextStyle(fontSize: 12, color: n.faint)),
       ],
     );
+    final phone = isPhone(context);
     return Opacity(
       opacity: ['cancelled', 'rejected'].contains(r['status']) ? .75 : 1,
       child: Container(
@@ -1406,46 +1370,38 @@ class _ReqCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: n.line),
         ),
-        // dải màu loại đơn bên trái (Border khác màu + bo góc thì Flutter không vẽ được)
-        child: Stack(
+        foregroundDecoration: BoxDecoration(
+          border: Border(left: BorderSide(color: c, width: 4)),
+        ),
+        padding: const EdgeInsets.fromLTRB(17, 12, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  final icon = Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(color: c.withValues(alpha: .14), borderRadius: BorderRadius.circular(10)),
-                    child: Icon(i, size: 18, color: c),
-                  );
-                  final narrow = box.maxWidth < 460;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          icon,
-                          const SizedBox(width: 12),
-                          Expanded(child: main),
-                          if (!narrow && actions.isNotEmpty) ...[
-                            const SizedBox(width: 8),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [for (final a in actions) Padding(padding: const EdgeInsets.only(bottom: 6), child: a)],
-                            ),
-                          ],
-                        ],
-                      ),
-                      if (narrow && actions.isNotEmpty) ...[const SizedBox(height: 8), Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 6, children: actions)],
-                    ],
-                  );
-                },
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: c.withValues(alpha: .14), borderRadius: BorderRadius.circular(10)),
+                  child: NeoIcon(i, size: 18, color: c),
+                ),
+                const SizedBox(width: 12),
+                Expanded(child: main),
+                if (!phone && actions.isNotEmpty) ...[
+                  const SizedBox(width: 12),
+                  IntrinsicWidth(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [for (final a in actions) Padding(padding: const EdgeInsets.only(bottom: 6), child: a)],
+                    ),
+                  ),
+                ],
+              ],
             ),
-            Positioned(left: 0, top: 0, bottom: 0, width: 4, child: ColoredBox(color: c)),
+            if (phone && actions.isNotEmpty) ...[const SizedBox(height: 8), Wrap(alignment: WrapAlignment.end, spacing: 6, runSpacing: 6, children: actions)],
           ],
         ),
       ),
@@ -1453,35 +1409,7 @@ class _ReqCard extends StatelessWidget {
   }
 }
 
-class _Chip extends StatelessWidget {
-  const _Chip(this.text, this.color, {this.icon});
-  final String text;
-  final Color color;
-  final IconData? icon;
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(color: color.withValues(alpha: .16), borderRadius: BorderRadius.circular(8)),
-    child: Text.rich(
-      TextSpan(
-        children: [
-          if (icon != null)
-            WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: Icon(icon, size: 13, color: color),
-              ),
-            ),
-          TextSpan(text: text),
-        ],
-      ),
-      textAlign: TextAlign.center,
-      style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700),
-    ),
-  );
-}
-
+/// .rtag: nhãn loại đơn trong dòng công.
 class _Tag extends StatelessWidget {
   const _Tag(this.type);
   final String type;
@@ -1494,7 +1422,7 @@ class _Tag extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(i, size: 12, color: c),
+          NeoIcon(i, size: 12, color: c),
           const SizedBox(width: 4),
           Text(
             l,
@@ -1537,9 +1465,18 @@ class _ReqFormState extends State<_ReqForm> {
     super.dispose();
   }
 
-  Future<String?> _pickDay(String cur) async {
+  Future<void> _pickDay(String cur, void Function(String) set) async {
     final d = await showDatePicker(context: context, initialDate: DateTime.parse(cur), firstDate: DateTime(2020), lastDate: DateTime(DateTime.now().year + 3));
-    return d == null ? null : _ymd(d);
+    if (d != null) setState(() => set(_ymd(d)));
+  }
+
+  Future<void> _pickTime(String? cur, void Function(String) set) async {
+    final p = cur?.split(':');
+    final r = await showTimePicker(
+      context: context,
+      initialTime: p == null ? const TimeOfDay(hour: 8, minute: 0) : TimeOfDay(hour: int.parse(p[0]), minute: int.parse(p[1])),
+    );
+    if (r != null) setState(() => set('${_p2(r.hour)}:${_p2(r.minute)}'));
   }
 
   Future<void> _send() async {
@@ -1565,37 +1502,28 @@ class _ReqFormState extends State<_ReqForm> {
     }
   }
 
-  Widget _field(String label, String value, VoidCallback onTap, {IconData icon = Icons.event, VoidCallback? onClear}) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(10),
-    child: InputDecorator(
-      decoration: InputDecoration(
-        labelText: label,
-        suffixIcon: onClear != null && value.isNotEmpty ? IconButton(tooltip: 'Xoá', onPressed: onClear, icon: const Icon(Icons.close, size: 18)) : Icon(icon, size: 18),
-      ),
-      child: Text(value.isEmpty ? '--:--' : value),
-    ),
-  );
-
-  Future<String?> _pickTime(String? cur) async {
-    final p = cur?.split(':');
-    final r = await showTimePicker(
-      context: context,
-      initialTime: p == null ? const TimeOfDay(hour: 8, minute: 0) : TimeOfDay(hour: int.parse(p[0]), minute: int.parse(p[1])),
-    );
-    return r == null ? null : '${_p2(r.hour)}:${_p2(r.minute)}';
-  }
+  String _dmy(String d) => '${d.substring(8, 10)}/${d.substring(5, 7)}/${d.substring(0, 4)}';
 
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
     final (l, i, c) = reqTypes[t]!;
+    Widget two(Widget a, Widget? b) => b == null
+        ? a
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: a),
+              const SizedBox(width: 10),
+              Expanded(child: b),
+            ],
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            Icon(i, size: 18, color: c),
+            NeoIcon(i, size: 18, color: c),
             const SizedBox(width: 8),
             Text(
               l,
@@ -1604,143 +1532,73 @@ class _ReqFormState extends State<_ReqForm> {
           ],
         ),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(child: _field(range ? 'Từ ngày' : 'Ngày', fmtDay(_from), () async => (await _pickDay(_from))?.let((v) => setState(() => _from = v)))),
-            if (range) ...[const SizedBox(width: 10), Expanded(child: _field('Đến ngày', fmtDay(_to), () async => (await _pickDay(_to))?.let((v) => setState(() => _to = v))))],
-          ],
+        two(
+          Fl(range ? 'Từ ngày' : 'Ngày', PickBox(_dmy(_from), () => _pickDay(_from, (v) => _from = v), big: false)),
+          range ? Fl('Đến ngày', PickBox(_dmy(_to), () => _pickDay(_to, (v) => _to = v), big: false)) : null,
         ),
         if (money) ...[
           const SizedBox(height: 12),
-          TextField(
-            controller: _amount,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Số tiền (đồng)', hintText: 'Ví dụ: 2.500.000'),
-            onChanged: (v) {
-              final d = v.replaceAll(RegExp(r'\D'), '');
-              final f = d.isEmpty ? '' : thousands(int.parse(d));
-              _amount.value = TextEditingValue(
-                text: f,
-                selection: TextSelection.collapsed(offset: f.length),
-              );
-            },
+          Fl(
+            'Số tiền (đồng)',
+            TextField(
+              controller: _amount,
+              keyboardType: TextInputType.number,
+              style: flText,
+              decoration: flInput(context, hint: 'Ví dụ: 2.500.000'),
+              onChanged: (v) {
+                final d = v.replaceAll(RegExp(r'\D'), '');
+                final f = d.isEmpty ? '' : thousands(int.parse(d));
+                _amount.value = TextEditingValue(
+                  text: f,
+                  selection: TextSelection.collapsed(offset: f.length),
+                );
+              },
+            ),
           ),
         ],
         if (range && t != 'trip') ...[
           const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue: _half,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Nghỉ nửa ngày? (chỉ khi một ngày)'),
-            items: const [
-              DropdownMenuItem(value: '', child: Text('Cả ngày')),
-              DropdownMenuItem(value: 'am', child: Text('Buổi sáng')),
-              DropdownMenuItem(value: 'pm', child: Text('Buổi chiều')),
-            ],
-            onChanged: (v) => setState(() => _half = v ?? ''),
-          ),
+          Fl('Nghỉ nửa ngày? (chỉ khi một ngày)', FlSelect<String>(_half, const [('', 'Cả ngày'), ('am', 'Buổi sáng'), ('pm', 'Buổi chiều')], (v) => setState(() => _half = v ?? ''))),
         ],
         if (['late', 'early', 'ot'].contains(t)) ...[
           const SizedBox(height: 12),
-          TextField(
-            controller: _minutes,
-            keyboardType: TextInputType.number,
-            decoration: InputDecoration(labelText: t == 'ot' ? 'Số phút tăng ca' : 'Số phút'),
-          ),
+          Fl(t == 'ot' ? 'Số phút tăng ca' : 'Số phút', TextField(controller: _minutes, keyboardType: TextInputType.number, style: flText, decoration: flInput(context))),
         ],
         if (t == 'fix') ...[
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _field(
-                  'Giờ vào cần bổ sung',
-                  _in ?? '',
-                  () async => (await _pickTime(_in))?.let((v) => setState(() => _in = v)),
-                  icon: Icons.schedule,
-                  onClear: () => setState(() => _in = null),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _field(
-                  'Giờ ra cần bổ sung',
-                  _out ?? '',
-                  () async => (await _pickTime(_out))?.let((v) => setState(() => _out = v)),
-                  icon: Icons.schedule,
-                  onClear: () => setState(() => _out = null),
-                ),
-              ),
-            ],
+          two(
+            Fl('Giờ vào cần bổ sung', PickBox(_in ?? '--:--', () => _pickTime(_in, (v) => _in = v), icon: 'clock', big: false)),
+            Fl('Giờ ra cần bổ sung', PickBox(_out ?? '--:--', () => _pickTime(_out, (v) => _out = v), icon: 'clock', big: false)),
           ),
         ],
         const SizedBox(height: 12),
-        TextField(
-          controller: _reason,
-          minLines: 3,
-          maxLines: 6,
-          maxLength: 500,
-          decoration: InputDecoration(
-            labelText: money ? 'Nội dung (mua gì, trả cho ai, số tài khoản nhận nếu có)' : (t == 'trip' ? 'Đi đâu, làm việc gì' : 'Lý do'),
-            hintText: 'Ghi rõ để người duyệt nắm',
-            alignLabelWithHint: true,
+        Fl(
+          money ? 'Nội dung (mua gì, trả cho ai, số tài khoản nhận nếu có)' : (t == 'trip' ? 'Đi đâu, làm việc gì' : 'Lý do'),
+          TextField(
+            controller: _reason,
+            minLines: 3,
+            maxLines: 6,
+            maxLength: 500,
+            style: flText,
+            decoration: flInput(context, hint: 'Ghi rõ để người duyệt nắm').copyWith(counterText: ''),
           ),
         ),
         if (_err != null)
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(_err!, style: TextStyle(color: n.bad)),
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              _err!,
+              style: TextStyle(color: n.bad, fontSize: 14, fontWeight: FontWeight.w600),
+            ),
           ),
+        const SizedBox(height: 12),
         Align(
           alignment: Alignment.centerRight,
-          child: FilledButton.icon(onPressed: _busy ? null : _send, icon: const Icon(Icons.send, size: 16), label: const Text('Gửi đơn')),
+          child: Btn.primary('Gửi đơn', icon: 'send', onTap: _busy ? null : _send),
         ),
       ],
     );
   }
-}
-
-extension _Let<T> on T {
-  R let<R>(R Function(T) f) => f(this);
-}
-
-class _RejectDialog extends StatefulWidget {
-  const _RejectDialog();
-  @override
-  State<_RejectDialog> createState() => _RejectDialogState();
-}
-
-class _RejectDialogState extends State<_RejectDialog> {
-  final _c = TextEditingController();
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Từ chối đơn'),
-    content: SizedBox(
-      width: 420,
-      child: TextField(
-        controller: _c,
-        autofocus: true,
-        minLines: 3,
-        maxLines: 6,
-        decoration: const InputDecoration(labelText: 'Lý do từ chối (người làm đơn sẽ thấy)', alignLabelWithHint: true),
-        onChanged: (_) => setState(() {}),
-      ),
-    ),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Huỷ')),
-      FilledButton(
-        style: FilledButton.styleFrom(backgroundColor: context.neo.bad),
-        onPressed: _c.text.trim().isEmpty ? null : () => Navigator.pop(context, _c.text.trim()),
-        child: const Text('Từ chối'),
-      ),
-    ],
-  );
 }
 
 // ---------------------------------------------------------------- Nhân sự sửa công một ngày
@@ -1796,17 +1654,13 @@ class _EditDayState extends State<_EditDay> {
   Widget build(BuildContext context) {
     final n = context.neo;
     final r = widget.r;
-    Widget time(String label, String v, bool isIn) => InkWell(
-      onTap: () => _pick(isIn),
-      borderRadius: BorderRadius.circular(10),
-      child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          suffixIcon: v.isEmpty
-              ? const Icon(Icons.schedule, size: 18)
-              : IconButton(tooltip: 'Xoá', onPressed: () => setState(() => isIn ? _in = '' : _out = ''), icon: const Icon(Icons.close, size: 18)),
-        ),
-        child: Text(v.isEmpty ? '--:--' : v),
+    Widget time(String label, String v, bool isIn) => Fl(
+      label,
+      Row(
+        children: [
+          Expanded(child: PickBox(v.isEmpty ? '--:--' : v, () => _pick(isIn), icon: 'clock', big: false)),
+          if (v.isNotEmpty) Ib('x', iconSize: 15, tip: 'Xoá', onTap: () => setState(() => isIn ? _in = '' : _out = '')),
+        ],
       ),
     );
     final cur = r == null
@@ -1815,37 +1669,43 @@ class _EditDayState extends State<_EditDay> {
             if ('${r['inHm']}'.isNotEmpty) 'vào ${r['inHm']} (${punchMethod[r['inMethod']] ?? ''})',
             if ('${r['outHm']}'.isNotEmpty) 'ra ${r['outHm']} (${punchMethod[r['outMethod']] ?? ''})',
           ].join(', ');
-    return AlertDialog(
-      title: Text('Sửa công: ${widget.u['name']} · ${fmtDay(widget.day)}'),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(child: time('Giờ vào', _in, true)),
-                  const SizedBox(width: 10),
-                  Expanded(child: time('Giờ ra', _out, false)),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _note,
-                maxLength: 200,
-                decoration: const InputDecoration(labelText: 'Ghi chú (ghi vào nhật ký)', hintText: 'Ví dụ: đi công tác, quên chấm'),
-              ),
-              if (r != null) Text('Đang ghi nhận: $cur. Xoá cả hai giờ để xoá công ngày này.', style: TextStyle(color: n.mut, fontSize: 13)),
-              if (_err != null) ...[const SizedBox(height: 8), Text(_err!, style: TextStyle(color: n.bad))],
-            ],
+    return ModalBody(
+      title: 'Sửa công: ${widget.u['name']} · ${fmtDay(widget.day)}',
+      icon: 'edit',
+      children: [
+        const SizedBox(height: 14),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: time('Giờ vào', _in, true)),
+            const SizedBox(width: 10),
+            Expanded(child: time('Giờ ra', _out, false)),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Fl(
+          'Ghi chú (ghi vào nhật ký)',
+          TextField(
+            controller: _note,
+            maxLength: 200,
+            style: flText,
+            decoration: flInput(context, hint: 'Ví dụ: đi công tác, quên chấm').copyWith(counterText: ''),
           ),
         ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Huỷ')),
-        FilledButton(onPressed: _busy ? null : _save, child: const Text('Lưu')),
+        if (r != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text('Đang ghi nhận: $cur. Xoá cả hai giờ để xoá công ngày này.', style: TextStyle(color: n.mut, fontSize: 13)),
+          ),
+        if (_err != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              _err!,
+              style: TextStyle(color: n.bad, fontWeight: FontWeight.w600),
+            ),
+          ),
+        formActions([Btn('Huỷ', onTap: () => Navigator.pop(context)), Btn.primary('Lưu', onTap: _busy ? null : _save)]),
       ],
     );
   }
@@ -1921,198 +1781,174 @@ class _SettingsState extends State<_Settings> {
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    Widget time(String label, String v, bool start) => InkWell(
-      onTap: () => _pick(start),
-      borderRadius: BorderRadius.circular(10),
-      child: InputDecorator(
-        decoration: InputDecoration(labelText: label, suffixIcon: const Icon(Icons.schedule, size: 18)),
-        child: Text(v),
-      ),
-    );
-    Widget sw(String title, String sub, bool v, ValueChanged<bool> on) => Container(
-      margin: const EdgeInsets.only(top: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: n.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: n.line),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 2),
-                Text(sub, style: TextStyle(color: n.mut, fontSize: 13)),
-              ],
-            ),
-          ),
-          Switch(value: v, onChanged: on),
-        ],
-      ),
-    );
-    Widget cell(Widget w) => SizedBox(width: 160, child: w);
+    Widget cell(Widget w) => ConstrainedBox(constraints: const BoxConstraints(minWidth: 140), child: w);
     return Align(
       alignment: Alignment.topLeft,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: n.side,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: n.line),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('Cài đặt chấm công', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  cell(time('Giờ vào', _start, true)),
-                  cell(time('Giờ ra', _end, false)),
-                  cell(
-                    TextField(
-                      controller: _grace,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Ân hạn (phút)'),
-                    ),
-                  ),
-                  cell(
-                    TextField(
-                      controller: _leave,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Ngày phép / năm'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              const Text('Ngày làm việc', style: TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 6),
+        child: WPanel(
+          title: 'Cài đặt chấm công',
+          titleGap: 4,
+          children: [
+            LayoutBuilder(
+              builder: (context, c) {
+                final per = c.maxWidth >= 4 * 140 + 36 ? 4 : 2;
+                final w = (c.maxWidth - 12 * (per - 1)) / per;
+                return Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    for (final f in [
+                      Fl('Giờ vào', PickBox(_start, () => _pick(true), icon: 'clock', big: false)),
+                      Fl('Giờ ra', PickBox(_end, () => _pick(false), icon: 'clock', big: false)),
+                      Fl('Ân hạn (phút)', TextField(controller: _grace, keyboardType: TextInputType.number, style: flText, decoration: flInput(context))),
+                      Fl('Ngày phép / năm', TextField(controller: _leave, keyboardType: const TextInputType.numberWithOptions(decimal: true), style: flText, decoration: flInput(context))),
+                    ])
+                      SizedBox(width: w, child: cell(f)),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            Fl(
+              'Ngày làm việc',
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: [
                   for (final d in [1, 2, 3, 4, 5, 6, 0])
-                    InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () => setState(() => _wd.contains(d) ? _wd.remove(d) : _wd.add(d)),
-                      child: Container(
-                        width: 46,
+                    Semantics(
+                      checked: _wd.contains(d),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => setState(() => _wd.contains(d) ? _wd.remove(d) : _wd.add(d)),
+                        child: Container(
+                          width: 46,
+                          height: 40,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: _wd.contains(d) ? n.acc : n.card,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: _wd.contains(d) ? Colors.transparent : n.line),
+                          ),
+                          child: Text(
+                            wdn[d],
+                            style: TextStyle(fontWeight: FontWeight.w700, color: _wd.contains(d) ? Colors.white : n.mut),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(0, 24, 0, 6),
+              child: Text(
+                'CHẤM CÔNG Ở ĐÂU?',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .66, color: n.faint),
+              ),
+            ),
+            SwRow('Chấm ở đâu cũng được', _anywhere, (v) => setState(() => _anywhere = v), sub: 'Bấm nút trên ứng dụng là ghi nhận, không kiểm tra vị trí. Hợp cho công ty làm từ xa.'),
+            const SizedBox(height: 12),
+            Fl(
+              'WiFi công ty (địa chỉ IP mạng)',
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Khi nhân viên dùng WiFi văn phòng, mọi máy ra Internet bằng cùng một IP. Mở trang này khi đang ở văn phòng rồi bấm "Thêm IP hiện tại". Nhập dạng 203.0.113.7 hoặc 192.168.1.0/24.',
+                    style: TextStyle(color: n.mut, fontSize: 13, fontWeight: FontWeight.w400),
+                  ),
+                  const SizedBox(height: 7),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 28),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (_ips.isEmpty) Text('Chưa có IP nào', style: TextStyle(color: n.faint, fontSize: 13)),
+                        for (final ip in _ips)
+                          Container(
+                            padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
+                            decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(8)),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  ip,
+                                  style: TextStyle(fontFamily: 'monospace', fontSize: 13, color: n.tx, fontWeight: FontWeight.w500),
+                                ),
+                                const SizedBox(width: 4),
+                                Ib('x', size: 24, iconSize: 12, tip: 'Xoá $ip', onTap: () => setState(() => _ips.remove(ip))),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 220,
                         height: 40,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: _wd.contains(d) ? n.acc : n.card,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: _wd.contains(d) ? Colors.transparent : n.line),
-                        ),
-                        child: Text(
-                          wdn[d],
-                          style: TextStyle(fontWeight: FontWeight.w700, color: _wd.contains(d) ? Colors.white : n.mut),
+                        child: TextField(
+                          controller: _ipNew,
+                          style: fieldText,
+                          decoration: flInput(context, hint: 'Thêm IP', dense: true, big: true),
+                          onSubmitted: (v) {
+                            _addIp(v);
+                            _ipNew.clear();
+                          },
                         ),
                       ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              const Text('Chấm công ở đâu?', style: TextStyle(fontWeight: FontWeight.w800)),
-              sw('Chấm ở đâu cũng được', 'Bấm nút trên ứng dụng là ghi nhận, không kiểm tra vị trí. Hợp cho công ty làm từ xa.', _anywhere, (v) => setState(() => _anywhere = v)),
-              const SizedBox(height: 14),
-              const Text('WiFi công ty (địa chỉ IP mạng)', style: TextStyle(fontWeight: FontWeight.w600)),
-              Text(
-                'Khi nhân viên dùng WiFi văn phòng, mọi máy ra Internet bằng cùng một IP. Mở trang này khi đang ở văn phòng rồi bấm "Thêm IP hiện tại". Nhập dạng 203.0.113.7 hoặc 192.168.1.0/24.',
-                style: TextStyle(color: n.mut, fontSize: 13),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  if (_ips.isEmpty) Text('Chưa có IP nào', style: TextStyle(color: n.faint)),
-                  for (final ip in _ips)
-                    Container(
-                      padding: const EdgeInsets.only(left: 10),
-                      decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(8)),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(ip, style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
-                          IconButton(tooltip: 'Xoá $ip', visualDensity: VisualDensity.compact, iconSize: 14, onPressed: () => setState(() => _ips.remove(ip)), icon: const Icon(Icons.close)),
-                        ],
+                      Btn(
+                        'Thêm',
+                        onTap: () {
+                          _addIp(_ipNew.text);
+                          _ipNew.clear();
+                        },
                       ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 220,
-                    child: TextField(
-                      controller: _ipNew,
-                      decoration: const InputDecoration(hintText: 'Thêm IP', isDense: true),
-                      onSubmitted: (v) {
-                        _addIp(v);
-                        _ipNew.clear();
-                      },
-                    ),
+                      Btn('Thêm IP hiện tại (${widget.myIp})', icon: 'wifi', iconSize: 15, onTap: () => _addIp(widget.myIp)),
+                    ],
                   ),
-                  OutlinedButton(
-                    onPressed: () {
-                      _addIp(_ipNew.text);
-                      _ipNew.clear();
-                    },
-                    child: const Text('Thêm'),
-                  ),
-                  OutlinedButton.icon(onPressed: () => _addIp(widget.myIp), icon: const Icon(Icons.wifi, size: 16), label: Text('Thêm IP hiện tại (${widget.myIp})')),
                 ],
               ),
-              sw(
-                'Chấm bằng mã QR',
-                'Đặt một màn hình (TV, máy tính bảng) ở cửa văn phòng, mở "Màn hình QR". Mã đổi mỗi 30 giây nên chụp gửi người khác cũng hết hạn nhanh.',
-                _qr,
-                (v) => setState(() => _qr = v),
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (st['qr'] == true)
-                    OutlinedButton(
-                      onPressed: () async {
-                        try {
-                          await widget.s.api.post('/api/att/settings', {'rotate': true});
-                          widget.toast('Đã đổi khoá. Mở lại Màn hình QR.');
-                        } on ApiError catch (e) {
-                          widget.toast(e.message);
-                        }
-                      },
-                      child: const Text('Đổi khoá mã QR'),
-                    ),
-                  FilledButton(onPressed: _busy ? null : _save, child: const Text('Lưu cài đặt')),
-                ],
-              ),
-            ],
-          ),
+            ),
+            SwRow(
+              'Chấm bằng mã QR',
+              _qr,
+              (v) => setState(() => _qr = v),
+              sub: 'Đặt một màn hình (TV, máy tính bảng) ở cửa văn phòng, mở "Màn hình QR". Mã đổi mỗi 30 giây nên chụp gửi người khác cũng hết hạn nhanh.',
+            ),
+            formActions([
+              if (st['qr'] == true)
+                Btn(
+                  'Đổi khoá mã QR',
+                  tip: 'Đổi khoá tạo mã nếu nghi bị lộ',
+                  onTap: () async {
+                    try {
+                      await widget.s.api.post('/api/att/settings', {'rotate': true});
+                      widget.toast('Đã đổi khoá. Mở lại Màn hình QR.');
+                    } on ApiError catch (e) {
+                      widget.toast(e.message);
+                    }
+                  },
+                ),
+              Btn.primary('Lưu cài đặt', onTap: _busy ? null : _save),
+            ]),
+          ],
         ),
       ),
     );
   }
 }
 
-// ---------------------------------------------------------------- Màn hình chấm công đặt ở văn phòng
-// shortcut: chỉ hiện mã 6 số (nhập trong app), chưa vẽ ảnh QR vì app chưa có gói tạo QR; thêm gói `qr` thì vẽ mã cho đường dẫn [_url].
+// ---------------------------------------------------------------- Màn hình chấm công đặt ở văn phòng (.kiosk)
 class _Kiosk extends StatefulWidget {
   const _Kiosk(this.s);
   final Store s;
@@ -2157,102 +1993,196 @@ class _KioskState extends State<_Kiosk> {
     }
   }
 
-  String get _url => '${widget.s.api.baseUrl}/cc/${_d!['companyId']}-${_d!['code']}';
+  String get _base {
+    final lan = ((_d?['lan'] ?? const []) as List).cast<String>();
+    final b = widget.s.api.baseUrl;
+    return RegExp(r'localhost|127\.0\.0\.1').hasMatch(b) && lan.isNotEmpty ? lan.first : b;
+  }
+
+  String get _url => '$_base/cc/${_d!['companyId']}-${_d!['code']}';
 
   @override
   Widget build(BuildContext context) {
-    final n = context.neo;
     final d = _d;
-    return Scaffold(
-      backgroundColor: n.bg,
-      appBar: AppBar(
-        backgroundColor: n.bg,
-        automaticallyImplyLeading: false,
-        title: Text('${widget.s.company['name'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800)),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: OutlinedButton.icon(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close, size: 16), label: const Text('Đóng')),
-          ),
-        ],
-      ),
-      body: d == null
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(24),
-              children: [
-                Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 640),
-                    child: Column(
-                      children: [
-                        Text(
-                          vnHm(),
-                          style: const TextStyle(fontSize: 64, fontWeight: FontWeight.w800, height: 1, fontFeatures: [FontFeature.tabularFigures()]),
-                        ),
-                        Text(
-                          fmtDay(vnDay()),
-                          style: TextStyle(color: n.mut, fontSize: 18, fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 24),
-                        const Text('Chấm công bằng mã', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Trong ứng dụng vào Chấm công và nhập mã:',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: n.mut),
-                        ),
-                        const SizedBox(height: 14),
-                        FittedBox(
-                          child: Text(
-                            '${(d['code'] as String).substring(0, 3)} ${(d['code'] as String).substring(3)}',
-                            style: TextStyle(fontSize: 72, fontWeight: FontWeight.w800, letterSpacing: 8, color: n.acc, fontFeatures: const [FontFeature.tabularFigures()]),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        SizedBox(
-                          width: 320,
-                          child: TweenAnimationBuilder<double>(
-                            key: ValueKey(d['code']),
-                            tween: Tween(begin: 1, end: 0),
-                            duration: Duration(milliseconds: (d['nextIn'] as num).round()),
-                            builder: (_, v, _) => ClipRRect(
-                              borderRadius: BorderRadius.circular(3),
-                              child: LinearProgressIndicator(value: v, minHeight: 6, color: n.acc, backgroundColor: n.card2),
+    final sz = MediaQuery.sizeOf(context);
+    final phone = sz.width <= 760;
+    const w70 = Color(0xB3FFFFFF), w65 = Color(0xA6FFFFFF), w60 = Color(0x99FFFFFF);
+    final qrW = (sz.height * .56).clamp(0.0, 480.0).clamp(0.0, sz.width - 48);
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.pop(context)},
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          body: Container(
+            decoration: const BoxDecoration(
+              gradient: RadialGradient(center: Alignment(-.4, -.8), radius: 1.3, colors: [Color(0xFF16213A), Color(0xFF07090E)]),
+            ),
+            child: DefaultTextStyle.merge(
+              style: const TextStyle(color: Colors.white),
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 18),
+                      child: Row(
+                        children: [
+                          const NeoMark(size: 30, color: Colors.white),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              '${widget.s.company['name'] ?? ''}',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 10),
-                        SelectableText(
-                          _url,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: n.faint, fontSize: 13),
-                        ),
-                        const SizedBox(height: 24),
-                        for (final r in (d['recent'] as List).cast<Map>())
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Row(
-                              children: [
-                                Avatar(widget.s, widget.s.users[r['userId']] ?? User({'id': r['userId'], 'name': r['name']}), size: 26),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    '${r['name']}',
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontWeight: FontWeight.w700),
+                          Btn('Đóng (Esc)', icon: 'x', iconSize: 15, small: true, onTap: () => Navigator.pop(context)),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: d == null
+                          ? const Center(child: CircularProgressIndicator())
+                          : LayoutBuilder(
+                              builder: (context, box) => SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(40, 20, 40, 40),
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(minHeight: box.maxHeight - 60, minWidth: box.maxWidth - 80),
+                                  child: Center(
+                                    child: Wrap(
+                                      alignment: WrapAlignment.center,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      spacing: phone ? 20 : 60,
+                                      runSpacing: phone ? 20 : 40,
+                                      children: [
+                                        SizedBox(
+                                          width: qrW,
+                                          child: Column(
+                                            children: [
+                                              DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                  borderRadius: BorderRadius.circular(20),
+                                                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: .5), blurRadius: 80, offset: const Offset(0, 30))],
+                                                ),
+                                                child: QrView(_url, size: qrW, pad: 10, radius: 20, label: 'Mã QR chấm công'),
+                                              ),
+                                              const SizedBox(height: 12),
+                                              ClipRRect(
+                                                borderRadius: BorderRadius.circular(3),
+                                                child: SizedBox(
+                                                  height: 6,
+                                                  child: ColoredBox(
+                                                    color: Colors.white.withValues(alpha: .12),
+                                                    child: TweenAnimationBuilder<double>(
+                                                      key: ValueKey(d['code']),
+                                                      tween: Tween(begin: 1, end: 0),
+                                                      duration: Duration(milliseconds: (d['nextIn'] as num).round()),
+                                                      builder: (_, v, _) => FractionallySizedBox(
+                                                        alignment: Alignment.centerLeft,
+                                                        widthFactor: v,
+                                                        child: const DecoratedBox(
+                                                          decoration: BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF3DD6BD), Color(0xFF2F6BFF)])),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        ConstrainedBox(
+                                          constraints: const BoxConstraints(maxWidth: 440),
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                vnHm(),
+                                                style: TextStyle(
+                                                  fontSize: phone ? 56 : 88,
+                                                  fontWeight: FontWeight.w800,
+                                                  height: 1,
+                                                  letterSpacing: phone ? -1.7 : -2.6,
+                                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                                ),
+                                              ),
+                                              const SizedBox(height: 8),
+                                              Text(fmtDay(vnDay()), style: const TextStyle(fontSize: 20, color: w65)),
+                                              const SizedBox(height: 26),
+                                              const Text('Quét mã để chấm công', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+                                              const SizedBox(height: 8),
+                                              const Text('Mở camera điện thoại, quét mã. Hoặc trong ứng dụng vào Chấm công và nhập mã:', style: TextStyle(color: w70)),
+                                              const SizedBox(height: 8),
+                                              Text(
+                                                '${(d['code'] as String).substring(0, 3)} ${(d['code'] as String).substring(3)}',
+                                                style: TextStyle(
+                                                  fontSize: phone ? 40 : 56,
+                                                  fontWeight: FontWeight.w800,
+                                                  letterSpacing: (phone ? 40 : 56) * .12,
+                                                  color: const Color(0xFF3DD6BD),
+                                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                                ),
+                                              ),
+                                              const SizedBox(height: 8),
+                                              if (RegExp(r'localhost|127\.0\.0\.1').hasMatch(Uri.tryParse(_base)?.host ?? ''))
+                                                const Row(
+                                                  children: [
+                                                    NeoIcon('alert', size: 14, color: Color(0xFFFFB35C)),
+                                                    SizedBox(width: 6),
+                                                    Flexible(
+                                                      child: Text(
+                                                        'Điện thoại không mở được địa chỉ localhost. Hãy mở trang này bằng địa chỉ mạng của máy chủ.',
+                                                        style: TextStyle(color: Color(0xFFFFB35C)),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                )
+                                              else
+                                                SelectableText(
+                                                  _base,
+                                                  style: const TextStyle(fontFamily: 'monospace', fontSize: 14, color: w70),
+                                                ),
+                                              const SizedBox(height: 14),
+                                              for (final r in (d['recent'] as List).cast<Map>().take(8))
+                                                Container(
+                                                  margin: const EdgeInsets.only(bottom: 6),
+                                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: .06), borderRadius: BorderRadius.circular(10)),
+                                                  child: Row(
+                                                    children: [
+                                                      Avatar(widget.s, widget.s.users[r['userId']] ?? User({'id': r['userId'], 'name': r['name']}), size: 26),
+                                                      const SizedBox(width: 10),
+                                                      Expanded(
+                                                        child: Text(
+                                                          '${r['name']}',
+                                                          overflow: TextOverflow.ellipsis,
+                                                          style: const TextStyle(fontWeight: FontWeight.w700),
+                                                        ),
+                                                      ),
+                                                      Text(
+                                                        '${r['outHm']}'.isNotEmpty ? 'ra ${r['outHm']}' : 'vào ${r['inHm']}',
+                                                        style: const TextStyle(color: w60, fontFeatures: [FontFeature.tabularFigures()]),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                                Text('${r['outHm']}'.isNotEmpty ? 'ra ${r['outHm']}' : 'vào ${r['inHm']}', style: TextStyle(color: n.mut)),
-                              ],
+                              ),
                             ),
-                          ),
-                      ],
                     ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
+          ),
+        ),
+      ),
     );
   }
 }

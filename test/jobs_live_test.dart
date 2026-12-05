@@ -8,6 +8,7 @@ import 'package:neobusiness/api.dart';
 import 'package:neobusiness/notify.dart';
 import 'package:neobusiness/store.dart';
 import 'package:neobusiness/theme.dart';
+import 'package:neobusiness/ui/daily_kit.dart' show ModalBody;
 import 'package:neobusiness/ui/jobs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -148,7 +149,7 @@ void main() {
         await tester.ensureVisible(find.text(title));
         await tester.tap(find.text(title));
         await settle();
-        await tester.enterText(find.widgetWithText(TextField, 'Giới thiệu ngắn về bạn'), 'Em làm được buổi tối $title');
+        await tester.enterText(find.descendant(of: find.byType(ModalBody), matching: find.byType(TextField)).first, 'Em làm được buổi tối $title');
         await tester.tap(find.text('Ứng tuyển'));
         await settle();
         expect(find.text('Đã gửi hồ sơ ứng tuyển'), findsOneWidget);
@@ -168,6 +169,7 @@ void main() {
           ),
         );
         await settle();
+        await tester.ensureVisible(find.textContaining('Tin tuyển của'));
         await tester.tap(find.textContaining('Tin tuyển của'));
         await settle();
         expect(find.text('Đăng tin'), findsOneWidget);
@@ -176,7 +178,7 @@ void main() {
         await tester.tap(find.text('Đăng tin'));
         await settle();
         expect(find.text('Đăng tin tuyển dụng'), findsOneWidget);
-        await tester.tap(find.text('Thôi'));
+        await tester.tap(find.byTooltip('Đóng').last); // hộp kiểu web: đóng bằng nút x
         await settle();
         expect(tester.takeException(), isNull, reason: '$size');
         await tester.runAsync(() => h.api.post('/api/hr/jobs/${id['id']}', {'status': 'closed'}));

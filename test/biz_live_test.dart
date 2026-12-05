@@ -12,6 +12,7 @@ import 'package:neobusiness/store.dart';
 import 'package:neobusiness/theme.dart';
 import 'package:neobusiness/ui/cash.dart';
 import 'package:neobusiness/ui/contracts.dart';
+import 'package:neobusiness/ui/daily_kit.dart' show ModalBody;
 import 'package:neobusiness/ui/dashboard.dart';
 import 'package:neobusiness/ui/requests.dart' show vnDay;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -222,15 +223,15 @@ void main() {
       await tester.pump();
       await tester.tap(find.textContaining('Khách thử').first);
       await settle();
-      expect(find.textContaining('Tiền đã thu'), findsOneWidget);
+      expect(find.textContaining('TIỀN ĐÃ THU'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Ghi thu'),
         200,
-        scrollable: find.descendant(of: find.byType(Dialog), matching: find.byType(Scrollable)).first,
+        scrollable: find.descendant(of: find.byType(ModalBody), matching: find.byType(Scrollable)).first,
       );
       expect(find.text('Ghi thu'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      Navigator.of(tester.element(find.byType(Dialog))).pop();
+      Navigator.of(tester.element(find.byType(ModalBody))).pop();
       await settle();
 
       await show(CashPage(h, key: UniqueKey()));
@@ -248,12 +249,20 @@ void main() {
       expect(find.text('Kinh doanh'), findsWidgets);
       expect(tester.takeException(), isNull);
       await tester.scrollUntilVisible(find.text('Dòng tiền và nhập Excel'), -300, scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(find.text('Dòng tiền và nhập Excel'));
       await tester.tap(find.text('Dòng tiền và nhập Excel'));
       await settle();
       expect(find.text('Nhập từ Excel'), findsOneWidget);
       expect(find.textContaining('Sổ thu chi năm'), findsOneWidget);
       expect(tester.takeException(), isNull);
+      // năm chọn ở tab Tổng quan (web: drawCash dùng DB.year)
+      await tester.ensureVisible(find.text('Tổng quan'));
+      await tester.tap(find.text('Tổng quan'));
+      await settle();
       await tester.tap(find.byTooltip('Năm trước'));
+      await settle();
+      await tester.ensureVisible(find.text('Dòng tiền và nhập Excel'));
+      await tester.tap(find.text('Dòng tiền và nhập Excel'));
       await settle();
       expect(find.textContaining('Sổ thu chi năm ${int.parse(vnDay().substring(0, 4)) - 1}'), findsOneWidget);
 

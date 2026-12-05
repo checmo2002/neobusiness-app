@@ -48,19 +48,42 @@ class _DropZoneState extends State<DropZone> {
         if (_over && on)
           Positioned.fill(
             child: IgnorePointer(
-              child: Container(
-                margin: const EdgeInsets.all(12),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: Color.alphaBlend(n.acc.withValues(alpha: .10), Colors.black.withValues(alpha: .35)),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: n.acc, width: 3),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: CustomPaint(
+                  painter: _Dashed(n.acc),
+                  child: Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: Color.alphaBlend(n.acc.withValues(alpha: .10), Colors.black.withValues(alpha: .35)), borderRadius: BorderRadius.circular(18)),
+                    child: Text(widget.label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white)),
+                  ),
                 ),
-                child: Text(widget.label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white)),
               ),
             ),
           ),
       ]),
     );
   }
+}
+
+/// Viền nét đứt 3px bo 18 (border:3px dashed của web).
+class _Dashed extends CustomPainter {
+  _Dashed(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3;
+    final path = Path()..addRRect(RRect.fromRectAndRadius((Offset.zero & size).deflate(1.5), const Radius.circular(16.5)));
+    for (final m in path.computeMetrics()) {
+      for (var d = 0.0; d < m.length; d += 18) {
+        canvas.drawPath(m.extractPath(d, d + 9), p);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Dashed old) => old.color != color;
 }

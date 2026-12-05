@@ -185,7 +185,7 @@ void main() {
             await settle();
             expect(find.text('Lưu hồ sơ'), findsOneWidget);
             expect(find.text('Số sổ BHXH'), findsOneWidget);
-            await tester.tap(find.text('Thôi'));
+            await tester.tap(find.byTooltip('Đóng').last); // hộp kiểu web: đóng bằng nút x
             await settle();
           }
           if (l == 'Lương') expect(find.text('Tổng thực nhận'), findsOneWidget);

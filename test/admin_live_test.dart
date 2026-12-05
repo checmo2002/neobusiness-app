@@ -258,11 +258,11 @@ void main() {
         );
         await settle();
         noError('Quản trị $size');
-        expect(find.text('Quản trị'), findsOneWidget);
+        expect(find.text('Quản trị'), findsWidgets); // tiêu đề trang + cột "Quản trị" của bảng thành viên
         expect(find.text('Neox · trợ lý điều hành AI'), findsOneWidget);
         await scrollTo(find.textContaining('Thành viên ('));
         expect(find.text('Cấp lại mật khẩu'), findsWidgets);
-        await scrollTo(find.widgetWithText(FilledButton, 'Tạo phòng ban'));
+        await scrollTo(find.text('Tạo phòng ban'));
         await scrollTo(find.text('Nhật ký hoạt động'));
         noError('Quản trị cuộn $size');
 
@@ -311,21 +311,22 @@ void main() {
         expect(find.text('Tạo nhóm riêng tư'), findsOneWidget);
         expect(find.text('Mời thành viên'), findsOneWidget);
         noError('Tạo nhóm $size');
+        await tester.ensureVisible(find.text('Huỷ'));
         await tester.tap(find.text('Huỷ'));
         await settle();
         showAllTeamsDialog(ctx, s);
         await settle();
         expect(find.textContaining('Nhóm riêng tư trong'), findsOneWidget);
         noError('Mọi nhóm $size');
-        await tester.tap(find.byTooltip('Đóng'));
+        await tester.tap(find.byTooltip('Đóng').last);
         await settle();
         showTeamDialog(ctx, s, teamId: tid);
         await settle();
-        expect(find.text('Thành viên · 2'), findsOneWidget);
+        expect(find.text('THÀNH VIÊN · 2'), findsOneWidget);
         expect(find.text('Giao trưởng nhóm'), findsOneWidget);
         expect(find.text('Xoá nhóm'), findsOneWidget);
         noError('Cài đặt nhóm $size');
-        await tester.tap(find.byTooltip('Đóng'));
+        await tester.tap(find.byTooltip('Đóng').last);
         await settle();
       }
       await tester.pumpWidget(const SizedBox());

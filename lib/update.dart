@@ -9,6 +9,8 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'theme.dart';
+import 'ui/daily_kit.dart' show Btn;
+import 'ui/icons.dart';
 
 /// Tự cập nhật app. Đọc `latest.json` của bản phát hành mới nhất (không tính pre-release) trên GitHub
 /// (CI tạo khi đẩy tag `v*`, xem .github/workflows/build.yml):
@@ -133,38 +135,43 @@ class _UpdateBannerState extends State<UpdateBanner> {
                   : Platform.isAndroid
                       ? 'Tải bản cài rồi mở để cài đè, dữ liệu vẫn giữ nguyên.'
                       : 'Tải bản mới rồi cài đè lên bản đang dùng.';
+          final phone = MediaQuery.sizeOf(context).width <= 560;
+          final text = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text('Đã có bản mới $v', style: TextStyle(fontWeight: FontWeight.w700, color: n.tx, fontSize: 15, height: 1.35)),
+            Text(hint, style: TextStyle(fontSize: 12.5, color: n.mut, height: 1.35)),
+          ]);
+          final btns = [
+            Btn.primary(Platform.isWindows ? 'Cập nhật' : 'Tải về', small: true, onTap: updater.applying ? null : updater.apply),
+            if (!updater.applying) Btn('Để sau', small: true, onTap: updater.later),
+          ];
+          // .vnote: thẻ nổi giữa trên cùng (cách 14), nền --card, viền, bo 14, bóng 0 18 44; ≤560px: xuống dòng
           return SafeArea(
             child: Align(
               alignment: Alignment.topCenter,
               child: Padding(
-                padding: const EdgeInsets.all(12),
+                padding: EdgeInsets.fromLTRB(12, phone ? 10 : 14, 12, 0),
                 child: Material(
-                  color: n.card,
-                  elevation: 12,
-                  shadowColor: Colors.black,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: n.line)),
-                  child: Padding(
+                  type: MaterialType.transparency,
+                  child: Container(
                     padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-                    child: Wrap(
-                      spacing: 12,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Icon(Icons.download_rounded, size: 20, color: n.acc),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 360),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                            Text('Đã có bản mới $v', style: TextStyle(fontWeight: FontWeight.w700, color: n.tx)),
-                            Text(hint, style: TextStyle(fontSize: 12.5, color: n.mut, height: 1.35)),
-                          ]),
-                        ),
-                        FilledButton(
-                          onPressed: updater.applying ? null : updater.apply,
-                          child: Text(Platform.isWindows ? 'Cập nhật' : 'Tải về'),
-                        ),
-                        if (!updater.applying) OutlinedButton(onPressed: updater.later, child: const Text('Để sau')),
-                      ],
+                    decoration: BoxDecoration(
+                      color: n.card,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: n.line),
+                      boxShadow: const [BoxShadow(color: Color(0x59000000), blurRadius: 44, offset: Offset(0, 18))],
                     ),
+                    child: phone
+                        ? Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [NeoIcon('download', size: 20, color: n.acc), const SizedBox(width: 12), Expanded(child: text)]),
+                            const SizedBox(height: 12),
+                            Wrap(spacing: 12, runSpacing: 8, children: btns),
+                          ])
+                        : Row(mainAxisSize: MainAxisSize.min, children: [
+                            NeoIcon('download', size: 20, color: n.acc),
+                            const SizedBox(width: 12),
+                            ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: text),
+                            for (final b in btns) ...[const SizedBox(width: 12), b],
+                          ]),
                   ),
                 ),
               ),

@@ -180,7 +180,7 @@ void main() {
       await tester.tap(find.text(name));
       await settle();
       expect(find.text(name), findsWidgets);
-      expect(find.text('Thư mục trống. Bấm Tải lên để thêm tệp.'), findsOneWidget);
+      expect(find.text('Thư mục trống. Kéo thả tệp vào đây hoặc bấm Tải lên.'), findsOneWidget);
 
       await tester.runAsync(() => a.api.post('/api/drive/folders/${(f['folder'] as Map)['id']}/delete'));
       await settle(); // để lần tải lại do sự kiện drive chạy xong

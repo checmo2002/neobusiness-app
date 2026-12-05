@@ -9,8 +9,11 @@ import '../api.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'daily_kit.dart';
+import 'icons.dart';
 import 'jobs.dart';
-import 'requests.dart' show vnd, vnDay, fmtDay, fnum, shiftMonth, monthName;
+import 'settings.dart' show QrView;
+import 'requests.dart' show vnd, vnDay, fmtDay, fnum, monthName;
 
 const _leadPos = ['chu_tich', 'pho_chu_tich', 'tong_giam_doc', 'pho_tong_giam_doc', 'thanh_vien_bld'];
 const _deptPos = ['truong_phong', 'pho_phong', 'truong_nhom', 'nhan_vien'];
@@ -39,13 +42,13 @@ class _PeoplePageState extends State<PeoplePage> {
   String get _featKey => '${_on('jobs')}${_on('attendance')}${_on('money')}';
   int get _pending => (s.boot['hrPending'] ?? 0) as int;
 
-  List<(String, String, IconData)> get _tabs => [
-    ('join', 'Chờ duyệt', Icons.check),
-    ('invite', 'Link mời', Icons.link),
-    if (_on('jobs')) ('jobs', 'Tuyển dụng', Icons.work_outline),
-    ('profiles', 'Hồ sơ', Icons.person_outline),
-    if (_on('attendance')) ('shifts', 'Ca làm', Icons.schedule),
-    if (_on('money')) ('payroll', 'Lương', Icons.payments_outlined),
+  List<(String, String, String)> get _tabs => [
+    ('join', 'Chờ duyệt', 'check'),
+    ('invite', 'Link mời', 'link'),
+    if (_on('jobs')) ('jobs', 'Tuyển dụng', 'briefcase'),
+    ('profiles', 'Hồ sơ', 'user'),
+    if (_on('attendance')) ('shifts', 'Ca làm', 'clock'),
+    if (_on('money')) ('payroll', 'Lương', 'coin'),
   ];
 
   @override
@@ -116,11 +119,8 @@ class _PeoplePageState extends State<PeoplePage> {
     }
   }
 
-  Future<void> _form(String title, List<HrField> fields, Future<dynamic> Function(Map<String, String>) submit, String ok, {String okBtn = 'Lưu', String? note}) async {
-    final r = await showDialog<bool>(
-      context: context,
-      builder: (_) => HrFormDialog(title: title, fields: fields, submit: submit, ok: okBtn, note: note),
-    );
+  Future<void> _form(String title, List<HrField> fields, Future<dynamic> Function(Map<String, String>) submit, String ok, {String okBtn = 'Lưu', String? note, String? icon, String? okIcon}) async {
+    final r = await showHrForm(context, HrFormDialog(title: title, fields: fields, submit: submit, ok: okBtn, note: note, icon: icon, okIcon: okIcon));
     if (r == true && mounted) {
       hrToast(context, ok);
       _load();
@@ -133,42 +133,47 @@ class _PeoplePageState extends State<PeoplePage> {
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    return LayoutBuilder(
-      builder: (context, c) {
-        final wide = c.maxWidth >= 760;
-        final pad = wide ? 24.0 : 14.0;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            HrHeader(Icons.groups_outlined, 'Nhân sự', 'Mời và duyệt người mới, tuyển dụng, hồ sơ${_on('attendance') ? ', ca làm' : ''}${_on('money') ? ', lương' : ''}', pad: pad),
-            HrTabs(_tabs, _tab, _go, pad: pad, badges: {'join': _pending}),
-            Expanded(
-              child: _tab == 'jobs'
-                  ? HrJobs(s, pad: pad)
-                  : RefreshIndicator(
-                      onRefresh: _load,
-                      child: ListView(
-                        padding: EdgeInsets.fromLTRB(pad, 18, pad, 40),
-                        children: [
-                          if (_err != null) Text(_err!, style: TextStyle(color: n.bad)),
-                          if (_d == null && _err == null) Text('Đang tải…', style: TextStyle(color: n.mut)),
-                          if (_d != null)
-                            ...switch (_tab) {
-                              'join' => _join(_d!),
-                              'invite' => _invite(_d!),
-                              'profiles' => _profiles(_d!),
-                              'shifts' => _shifts(_d!),
-                              _ => _payroll(_d!),
-                            },
-                        ],
-                      ),
-                    ),
-            ),
-          ],
-        );
-      },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HrHeader('users', 'Nhân sự', 'Mời và duyệt người mới, tuyển dụng, hồ sơ${_on('attendance') ? ', ca làm' : ''}${_on('money') ? ', lương' : ''}', pad: 24, store: s),
+        HrTabs(_tabs, _tab, _go, pad: 24, badges: {'join': _pending}),
+        Expanded(
+          child: _tab == 'jobs'
+              ? HrJobs(s, pad: attBodyPad(context).left)
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView(
+                    padding: attBodyPad(context),
+                    children: [
+                      if (_err != null) Text(_err!, style: TextStyle(color: n.bad, fontSize: 14, fontWeight: FontWeight.w600)),
+                      if (_d == null && _err == null) Text('Đang tải…', style: TextStyle(color: n.mut)),
+                      if (_d != null)
+                        ...switch (_tab) {
+                          'join' => _join(_d!),
+                          'invite' => _invite(_d!),
+                          'profiles' => _profiles(_d!),
+                          'shifts' => _shifts(_d!),
+                          _ => _payroll(_d!),
+                        },
+                    ],
+                  ),
+                ),
+        ),
+      ],
     );
   }
+
+  Widget _rich(String a, String b, String c, Color col, [double fs = 15]) => Text.rich(
+    TextSpan(
+      children: [
+        TextSpan(text: a),
+        TextSpan(text: b, style: const TextStyle(fontWeight: FontWeight.w700)),
+        TextSpan(text: c),
+      ],
+    ),
+    style: TextStyle(color: col, fontSize: fs, height: 1.35),
+  );
 
   // ------------------------------------------------ Chờ duyệt
   HrRow Function(bool) _joinRow(Map r, List<Widget> actions) => (first) {
@@ -192,20 +197,15 @@ class _PeoplePageState extends State<PeoplePage> {
         context,
         title: 'Chờ duyệt · ${pending.length}',
         children: [
-          if (pending.isEmpty) Text('Chưa có ai xin vào. Gửi link mời ở tab Link mời.', style: TextStyle(color: n.mut)),
+          if (pending.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 11), child: _rich('Chưa có ai xin vào. Gửi link mời ở tab ', 'Link mời', '.', n.mut)),
           ...hrRows([
             for (final r in pending)
               _joinRow(r, [
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: n.good, minimumSize: const Size(0, 36)),
-                  onPressed: () => _approve(r),
-                  icon: const Icon(Icons.check, size: 16),
-                  label: const Text('Nhận vào…'),
-                ),
-                OutlinedButton(onPressed: () => _reject(r), child: const Text('Từ chối')),
+                Btn('Nhận vào…', kind: BtnKind.good, small: true, icon: 'check', iconSize: 14, onTap: () => _approve(r)),
+                Btn('Từ chối', small: true, onTap: () => _reject(r)),
               ]),
           ]),
-          const SizedBox(height: 12),
+          SizedBox(height: pending.isEmpty ? 1 : 12),
           Text(
             'Kiểm tra đúng người (tên, email, lời nhắn) trước khi nhận. Người được nhận thấy kênh chung, kênh của phòng được xếp và làm việc như nhân viên.',
             style: TextStyle(color: n.mut, fontSize: 13),
@@ -232,6 +232,8 @@ class _PeoplePageState extends State<PeoplePage> {
         : (s.departments.where((x) => x['kind'] != 'leadership').firstOrNull ?? s.departments.firstOrNull)?['id']; // phòng ban ghi trên link mời
     _form(
       'Nhận $name vào công ty',
+      icon: 'users',
+      okIcon: 'check',
       [
         HrField('deptId', 'Phòng ban', kind: 'select', value: '$first', options: _deptOpts()),
         HrField(
@@ -252,6 +254,7 @@ class _PeoplePageState extends State<PeoplePage> {
 
   void _reject(Map r) => _form(
     'Từ chối yêu cầu',
+    icon: 'x',
     [const HrField('note', 'Lý do (người xin vào sẽ thấy, không bắt buộc)', max: 200)],
     (v) => s.api.post('/api/hr/joins/${r['id']}/reject', v),
     'Đã từ chối',
@@ -265,76 +268,69 @@ class _PeoplePageState extends State<PeoplePage> {
   List<Widget> _invite(Map d) {
     final n = context.neo;
     final act = (d['invites'] as List).cast<Map>().where((i) => i['active'] == true).toList();
+    final label = hrField(
+      context,
+      'Ghi chú (để bạn nhớ link này gửi cho ai)',
+      TextField(controller: _invLabel, maxLength: 80, style: hrInputText.copyWith(color: n.tx), decoration: hrInput(context, hint: 'Ví dụ: Tuyển đợt tháng 12')),
+    );
+    final dept = hrField(context, 'Gợi ý phòng ban', HrSelect(_invDept, {'': 'Không', ..._deptOpts(lead: false)}, (v) => _invDept = v));
+    final days = hrField(context, 'Hết hạn sau', HrSelect(_invDays, const {'7': '7 ngày', '30': '30 ngày', '0': 'Không hết hạn'}, (v) => _invDays = v));
+    final go = Btn(
+      'Tạo link',
+      kind: BtnKind.primary,
+      icon: 'link',
+      height: 44,
+      onTap: () => _call(
+        s.api.post('/api/hr/invites', {'label': _invLabel.text, 'deptId': _invDept.isEmpty ? null : int.parse(_invDept), 'days': int.parse(_invDays)}).then((_) => _invLabel.clear()),
+        'Đã tạo link mời',
+      ),
+    );
     return [
       hrPanel(
         context,
+        gap: 0,
         title: 'Tạo link mời',
         children: [
-          Text('Gửi link (Zalo, email…) hoặc cho quét mã QR. Người nhận tạo tài khoản cá nhân rồi bấm xin vào; bạn duyệt ở tab Chờ duyệt.', style: TextStyle(color: n.mut)),
+          _rich('Gửi link (Zalo, email…) hoặc cho quét mã QR. Người nhận tạo tài khoản cá nhân rồi bấm xin vào; bạn duyệt ở tab ', 'Chờ duyệt', '.', n.mut),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 220, maxWidth: 420),
-                child: TextField(
-                  controller: _invLabel,
-                  maxLength: 80,
-                  decoration: const InputDecoration(labelText: 'Ghi chú (để bạn nhớ link này gửi cho ai)', hintText: 'Ví dụ: Tuyển đợt tháng 12', counterText: ''),
-                ),
-              ),
-              SizedBox(
-                width: 200,
-                child: DropdownButtonFormField<String>(
-                  initialValue: _invDept,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Gợi ý phòng ban'),
-                  items: [
-                    const DropdownMenuItem(value: '', child: Text('Không')),
-                    for (final e in _deptOpts(lead: false).entries)
-                      DropdownMenuItem(
-                        value: e.key,
-                        child: Text(e.value, overflow: TextOverflow.ellipsis),
-                      ),
-                  ],
-                  onChanged: (v) => _invDept = v ?? '',
-                ),
-              ),
-              SizedBox(
-                width: 170,
-                child: DropdownButtonFormField<String>(
-                  initialValue: _invDays,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Hết hạn sau'),
-                  items: const [
-                    DropdownMenuItem(value: '7', child: Text('7 ngày')),
-                    DropdownMenuItem(value: '30', child: Text('30 ngày')),
-                    DropdownMenuItem(value: '0', child: Text('Không hết hạn')),
-                  ],
-                  onChanged: (v) => _invDays = v ?? '7',
-                ),
-              ),
-              FilledButton.icon(
-                onPressed: () => _call(
-                  s.api.post('/api/hr/invites', {'label': _invLabel.text, 'deptId': _invDept.isEmpty ? null : int.parse(_invDept), 'days': int.parse(_invDays)}).then((_) => _invLabel.clear()),
-                  'Đã tạo link mời',
-                ),
-                icon: const Icon(Icons.link, size: 18),
-                label: const Text('Tạo link'),
-              ),
-            ],
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, c) => c.maxWidth >= 200 + 200 + 160 + 110 + 36
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(child: label),
+                      const SizedBox(width: 10),
+                      SizedBox(width: 200, child: dept),
+                      const SizedBox(width: 10),
+                      SizedBox(width: 160, child: days),
+                      const SizedBox(width: 10),
+                      go,
+                    ],
+                  )
+                : Wrap(
+                    spacing: 10,
+                    runSpacing: 14,
+                    crossAxisAlignment: WrapCrossAlignment.end,
+                    children: [
+                      SizedBox(width: c.maxWidth, child: label),
+                      SizedBox(width: c.maxWidth >= 370 ? 200 : c.maxWidth, child: dept),
+                      SizedBox(width: c.maxWidth >= 370 ? 160 : c.maxWidth, child: days),
+                      go,
+                    ],
+                  ),
           ),
         ],
       ),
+      const SizedBox(height: 16),
       if (act.isEmpty) Text('Chưa có link mời nào đang dùng.', style: TextStyle(color: n.mut)),
       LayoutBuilder(
         builder: (context, c) {
-          final cols = (c.maxWidth / 360).floor().clamp(1, 4);
+          final cols = ((c.maxWidth + 16) / (360 + 16)).floor().clamp(1, 6);
           final w = (c.maxWidth - 16 * (cols - 1)) / cols;
           return Wrap(
             spacing: 16,
+            runSpacing: 16,
             children: [for (final i in act) SizedBox(width: w, child: _inviteCard(i))],
           );
         },
@@ -342,51 +338,49 @@ class _PeoplePageState extends State<PeoplePage> {
     ];
   }
 
-  // shortcut: chưa vẽ mã QR (app chưa có gói tạo QR, giống màn hình QR chấm công); thêm gói `qr` thì vẽ mã cho đường dẫn này.
   Widget _inviteCard(Map i) {
     final n = context.neo;
     final url = '${s.api.baseUrl}/join/${i['code']}';
     final meta = [if (i['deptId'] != null) 'Phòng ${_dept(i['deptId'])}', i['expiresAt'] != null ? 'hết hạn ${hrDate(i['expiresAt'] as int)}' : 'không hết hạn', '${i['uses']} lượt mở'].join(' · ');
     return hrPanel(
       context,
+      gap: 0,
       children: [
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(color: n.acc.withValues(alpha: .14), borderRadius: BorderRadius.circular(12)),
-              child: Icon(Icons.link, color: n.acc),
-            ),
-            const SizedBox(width: 12),
+            QrView(url, size: 120, pad: 6, label: 'Mã QR của link mời'),
+            const SizedBox(width: 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${i['label']}'.isEmpty ? 'Link mời' : '${i['label']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  Text('${i['label']}'.isEmpty ? 'Link mời' : '${i['label']}', style: TextStyle(fontWeight: FontWeight.w700, color: n.tx)),
+                  const SizedBox(height: 3),
                   Text(meta, style: TextStyle(color: n.mut, fontSize: 12.5)),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 7),
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(8)),
-                    child: SelectableText(url, style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5)),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    decoration: BoxDecoration(color: n.bg, borderRadius: BorderRadius.circular(8), border: Border.all(color: n.line)),
+                    child: SelectableText(url, style: TextStyle(fontFamily: 'monospace', fontFamilyFallback: const ['BeVietnamPro'], fontSize: 12, color: n.tx)),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 11),
                   Wrap(
                     spacing: 8,
                     runSpacing: 6,
                     children: [
-                      OutlinedButton.icon(
-                        onPressed: () async {
+                      Btn(
+                        'Chép link',
+                        icon: 'copy',
+                        iconSize: 14,
+                        small: true,
+                        onTap: () async {
                           await Clipboard.setData(ClipboardData(text: url));
                           if (mounted) hrToast(context, 'Đã chép link');
                         },
-                        icon: const Icon(Icons.copy, size: 16),
-                        label: const Text('Chép link'),
                       ),
-                      OutlinedButton(onPressed: () => _call(s.api.post('/api/hr/invites/${i['id']}/disable'), 'Đã tắt link'), child: const Text('Tắt link')),
+                      Btn('Tắt link', small: true, onTap: () => _call(s.api.post('/api/hr/invites/${i['id']}/disable'), 'Đã tắt link')),
                     ],
                   ),
                 ],
@@ -399,16 +393,19 @@ class _PeoplePageState extends State<PeoplePage> {
   }
 
   // ------------------------------------------------ Hồ sơ
-  String _remind(Map r) {
+  (String, String?) _remind(Map r) {
     final k = r['inDays'] as int, day = r['day'] as String;
     if (r['kind'] == 'birthday') {
-      return 'Sinh nhật ${k == 0
-          ? 'hôm nay 🎂'
-          : k == 1
-          ? 'ngày mai'
-          : 'sau $k ngày (${fmtDay(day)})'}';
+      return (
+        'Sinh nhật ${k == 0
+            ? 'hôm nay 🎂'
+            : k == 1
+            ? 'ngày mai'
+            : 'sau $k ngày (${fmtDay(day)})'}',
+        'gift',
+      );
     }
-    return 'Hợp đồng ${r['type'] ?? ''} hết hạn ${k == 0 ? 'hôm nay' : 'sau $k ngày (${fmtDay(day)})'}';
+    return ('Hợp đồng ${r['type'] ?? ''} hết hạn ${k == 0 ? 'hôm nay' : 'sau $k ngày (${fmtDay(day)})'}', null);
   }
 
   List<Widget> _profiles(Map d) {
@@ -419,13 +416,15 @@ class _PeoplePageState extends State<PeoplePage> {
     final rows = all.where((p) => q.isEmpty || foldVi('${p['name']} ${p['email']} ${p['phone']}').contains(q)).toList();
     final reminders = (d['reminders'] as List).cast<Map>();
     final today = vnDay();
-    Widget faint(String v) => v.isEmpty ? Text('—', style: TextStyle(color: n.faint)) : Text(v);
+    Widget faint(String v) => Text(v.isEmpty ? '—' : v, style: TextStyle(color: v.isEmpty ? n.faint : n.tx, fontSize: 14));
+    Widget t(String v) => Text(v, style: TextStyle(color: n.tx, fontSize: 14));
     return [
       if (reminders.isNotEmpty)
         hrPanel(
           context,
+          gap: 0,
           title: 'Sắp tới',
-          icon: Icons.notifications_none,
+          icon: 'bell',
           children: [
             ...hrRows([
               for (final r in reminders)
@@ -433,7 +432,8 @@ class _PeoplePageState extends State<PeoplePage> {
                   divider: !first,
                   leading: Avatar(s, s.userById(r['userId'] as int), size: 34),
                   title: '${r['name']}',
-                  sub: _remind(r),
+                  sub: _remind(r).$1,
+                  subIcon: _remind(r).$2,
                   actions: [if (r['kind'] == 'contract') const HrChip('Gia hạn?', tone: 'warn')],
                 ),
             ]),
@@ -441,6 +441,7 @@ class _PeoplePageState extends State<PeoplePage> {
         ),
       hrPanel(
         context,
+        gap: 0,
         title: 'Hồ sơ nhân viên · ${all.length}',
         trailing: Wrap(
           spacing: 10,
@@ -448,18 +449,20 @@ class _PeoplePageState extends State<PeoplePage> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             SizedBox(
-              width: 260,
+              width: isPhone(context) ? 200 : 280,
               child: TextField(
-                decoration: const InputDecoration(hintText: 'Tìm tên, email, số điện thoại', prefixIcon: Icon(Icons.search), isDense: true),
+                style: hrInputText.copyWith(color: n.tx),
+                decoration: hrInput(context, hint: 'Tìm tên, email, số điện thoại'),
                 onChanged: (v) => setState(() => _pq = v),
               ),
             ),
-            OutlinedButton.icon(onPressed: () => _csv('profiles'), icon: const Icon(Icons.download, size: 16), label: const Text('Xuất CSV')),
+            Btn('Xuất CSV', icon: 'download', iconSize: 14, small: true, onTap: () => _csv('profiles')),
           ],
         ),
         children: [
-          _RTable(
-            const [('Nhân viên', 3), ('Phòng ban', 2), ('Ngày vào làm', 2), ('Sinh nhật', 2), ('Hợp đồng', 2), ('Hết hạn', 2), ('SĐT', 2), ('', 0)],
+          const SizedBox(height: 12),
+          HrTable(
+            const ['Nhân viên', 'Phòng ban', 'Ngày vào làm', 'Sinh nhật', 'Hợp đồng', 'Hết hạn', 'SĐT', ''],
             [
               for (final p in rows)
                 [
@@ -467,28 +470,31 @@ class _PeoplePageState extends State<PeoplePage> {
                     children: [
                       Avatar(s, s.userById(p['userId'] as int), size: 30),
                       const SizedBox(width: 10),
-                      Expanded(
+                      Flexible(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('${p['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                            Text(
-                              '${p['email']}',
-                              style: TextStyle(color: n.faint, fontSize: 12),
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                            Text('${p['name']}', style: TextStyle(fontWeight: FontWeight.w700, color: n.tx, fontSize: 14)),
+                            Text('${p['email']}', style: TextStyle(color: n.faint, fontSize: 12), overflow: TextOverflow.ellipsis),
                           ],
                         ),
                       ),
                     ],
                   ),
-                  Text(_dept(p['deptId'])),
-                  Text(dmy('${p['startDate']}'.isNotEmpty ? '${p['startDate']}' : '${p['joined']}')),
+                  t(_dept(p['deptId'])),
+                  t(dmy('${p['startDate']}'.isNotEmpty ? '${p['startDate']}' : '${p['joined']}')),
                   faint(dmy('${p['birthday']}')),
-                  Text(ct[p['contractType']] ?? '—'),
-                  '${p['contractEnd']}'.isEmpty ? faint('') : ('${p['contractEnd']}'.compareTo(today) < 0 ? HrChip(dmy('${p['contractEnd']}'), tone: 'bad') : Text(dmy('${p['contractEnd']}'))),
-                  Text('${p['phone']}'.isEmpty ? '—' : '${p['phone']}'),
-                  OutlinedButton.icon(onPressed: () => _editProfile(p, ct), icon: const Icon(Icons.edit_outlined, size: 16), label: const Text('Sửa')),
+                  t(ct[p['contractType']] ?? '—'),
+                  '${p['contractEnd']}'.isEmpty
+                      ? faint('')
+                      : '${p['contractEnd']}'.compareTo(today) < 0
+                      ? Align(alignment: Alignment.centerLeft, child: HrChip(dmy('${p['contractEnd']}'), tone: 'bad'))
+                      : t(dmy('${p['contractEnd']}')),
+                  t('${p['phone']}'.isEmpty ? '—' : '${p['phone']}'),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Btn('Sửa', icon: 'edit', iconSize: 14, small: true, onTap: () => _editProfile(p, ct)),
+                  ),
                 ],
             ],
           ),
@@ -499,14 +505,15 @@ class _PeoplePageState extends State<PeoplePage> {
 
   void _editProfile(Map p, Map<String, String> ct) => _form(
     'Hồ sơ ${p['name']}',
+    icon: 'user',
     [
-      HrField('birthday', 'Ngày sinh', kind: 'date', value: '${p['birthday']}', half: true),
-      HrField('phone', 'Số điện thoại', value: '${p['phone']}', max: 30, half: true),
-      HrField('startDate', 'Ngày vào làm', kind: 'date', value: '${p['startDate']}'.isNotEmpty ? '${p['startDate']}' : '${p['joined']}', half: true),
-      HrField('contractType', 'Loại hợp đồng', kind: 'select', value: '${p['contractType']}', options: {'': 'Chưa ghi', ...ct}, half: true),
-      HrField('contractEnd', 'Hợp đồng hết hạn', kind: 'date', value: '${p['contractEnd']}', half: true),
-      HrField('insuranceNo', 'Số sổ BHXH', value: '${p['insuranceNo']}', max: 30, half: true),
-      HrField('emergency', 'Người liên hệ khẩn cấp', value: '${p['emergency']}', max: 120, hint: 'Tên, quan hệ, số điện thoại'),
+      HrField('birthday', 'Ngày sinh', kind: 'date', value: '${p['birthday']}', row: 1),
+      HrField('phone', 'Số điện thoại', value: '${p['phone']}', max: 30, row: 1),
+      HrField('startDate', 'Ngày vào làm', kind: 'date', value: '${p['startDate']}'.isNotEmpty ? '${p['startDate']}' : '${p['joined']}', row: 2),
+      HrField('contractType', 'Loại hợp đồng', kind: 'select', value: '${p['contractType']}', options: {'': 'Chưa ghi', ...ct}, row: 2),
+      HrField('contractEnd', 'Hợp đồng hết hạn', kind: 'date', value: '${p['contractEnd']}', row: 2),
+      HrField('insuranceNo', 'Số sổ BHXH', value: '${p['insuranceNo']}', max: 30, row: 3),
+      HrField('emergency', 'Người liên hệ khẩn cấp', value: '${p['emergency']}', max: 120, hint: 'Tên, quan hệ, số điện thoại', row: 3, flex: 2),
       HrField('address', 'Địa chỉ', value: '${p['address']}', max: 200),
       HrField('note', 'Ghi chú', value: '${p['note']}', max: 500, lines: 3),
     ],
@@ -523,22 +530,41 @@ class _PeoplePageState extends State<PeoplePage> {
     final members = (d['members'] as List).cast<Map>();
     final base = d['base'] as Map;
     if (!shifts.any((x) => '${x['id']}' == _shTo)) _shTo = '';
-    Color col(Object? h) => RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch('$h') ? Color(int.parse('FF${'$h'.substring(1)}', radix: 16)) : n.acc;
+    final allOn = members.isNotEmpty && members.every((x) => _sel.contains(x['userId']));
+    Widget check(bool v, ValueChanged<bool> f) => SizedBox(
+      width: 16,
+      height: 16,
+      child: Checkbox(value: v, onChanged: (x) => f(x == true), materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, visualDensity: VisualDensity.compact, side: BorderSide(color: n.mut, width: 1.5)),
+    );
+    TextStyle th = TextStyle(fontSize: 12, color: n.faint, fontWeight: FontWeight.w600);
+    Widget cell(Widget c, {double? w, int flex = 1, bool head = false}) {
+      final x = Padding(padding: EdgeInsets.symmetric(horizontal: 10, vertical: head ? 8 : 10), child: c);
+      return w != null ? SizedBox(width: w, child: x) : Expanded(flex: flex, child: x);
+    }
+
     return [
       hrPanel(
         context,
+        gap: 0,
         title: 'Ca làm',
-        trailing: FilledButton.icon(onPressed: () => _editShift(null), icon: const Icon(Icons.add, size: 18), label: const Text('Thêm ca')),
+        trailing: Btn('Thêm ca', kind: BtnKind.primary, icon: 'plus', onTap: () => _editShift(null)),
         children: [
-          Text(
-            'Người chưa xếp ca theo giờ chung của công ty: ${base['start']} – ${base['end']}. Đi muộn / về sớm tính theo ca của từng người. Ban lãnh đạo không chấm công nên không có ở đây.',
+          const SizedBox(height: 8),
+          Text.rich(
+            TextSpan(
+              children: [
+                const TextSpan(text: 'Người chưa xếp ca theo giờ chung của công ty: '),
+                TextSpan(text: '${base['start']} – ${base['end']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                const TextSpan(text: '. Đi muộn / về sớm tính theo ca của từng người. Ban lãnh đạo không chấm công nên không có ở đây.'),
+              ],
+            ),
             style: TextStyle(color: n.mut, fontSize: 13),
           ),
           const SizedBox(height: 12),
           if (shifts.isEmpty) Text('Chưa có ca nào. Ví dụ: Ca sáng 06:00–14:00, Ca chiều 14:00–22:00.', style: TextStyle(color: n.mut)),
           LayoutBuilder(
             builder: (context, c) {
-              final cols = (c.maxWidth / 200).floor().clamp(1, 6);
+              final cols = ((c.maxWidth + 10) / 210).floor().clamp(1, 12);
               final w = (c.maxWidth - 10 * (cols - 1)) / cols;
               return Wrap(
                 spacing: 10,
@@ -547,31 +573,35 @@ class _PeoplePageState extends State<PeoplePage> {
                   for (final x in shifts)
                     Container(
                       width: w,
-                      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
                       decoration: BoxDecoration(
-                        color: n.card,
+                        color: n.card2,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border(
-                          left: BorderSide(color: col(x['color']), width: 4),
-                          top: BorderSide(color: n.line),
-                          right: BorderSide(color: n.line),
-                          bottom: BorderSide(color: n.line),
-                        ),
+                        border: Border(left: BorderSide(color: parseHex('${x['color']}') ?? n.acc, width: 4)),
                       ),
-                      child: Row(
+                      child: Stack(
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${x['name']}', style: TextStyle(fontWeight: FontWeight.w700, color: n.tx)),
+                              const SizedBox(height: 2),
+                              Text('${x['start']} – ${x['end']}', style: TextStyle(color: n.tx)),
+                              const SizedBox(height: 2),
+                              Text('${x['members']} người', style: TextStyle(color: n.mut, fontSize: 12.5)),
+                            ],
+                          ),
+                          Positioned(
+                            top: -6,
+                            right: -8,
+                            child: Row(
                               children: [
-                                Text('${x['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                                Text('${x['start']} – ${x['end']}'),
-                                Text('${x['members']} người', style: TextStyle(color: n.mut, fontSize: 12)),
+                                Ib('edit', iconSize: 15, tip: 'Sửa ca', onTap: () => _editShift(x)),
+                                const SizedBox(width: 2),
+                                Ib('trash', iconSize: 15, tip: 'Xoá ca', onTap: () => _delShift(x)),
                               ],
                             ),
                           ),
-                          IconButton(tooltip: 'Sửa ca', onPressed: () => _editShift(x), icon: const Icon(Icons.edit_outlined, size: 18)),
-                          IconButton(tooltip: 'Xoá ca', onPressed: () => _delShift(x), icon: const Icon(Icons.delete_outline, size: 18)),
                         ],
                       ),
                     ),
@@ -583,6 +613,7 @@ class _PeoplePageState extends State<PeoplePage> {
       ),
       hrPanel(
         context,
+        gap: 0,
         title: 'Xếp ca',
         trailing: Wrap(
           spacing: 10,
@@ -591,52 +622,51 @@ class _PeoplePageState extends State<PeoplePage> {
           children: [
             Text('${_sel.length} người đã chọn', style: TextStyle(color: n.mut)),
             SizedBox(
-              width: 230,
-              child: DropdownButtonFormField<String>(
-                key: ValueKey(shifts.map((x) => x['id']).join(',')),
-                initialValue: _shTo,
-                isExpanded: true,
-                decoration: const InputDecoration(isDense: true),
-                items: [
-                  const DropdownMenuItem(value: '', child: Text('Giờ chung công ty')),
-                  for (final x in shifts)
-                    DropdownMenuItem(
-                      value: '${x['id']}',
-                      child: Text('${x['name']} (${x['start']}–${x['end']})', overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (v) => _shTo = v ?? '',
-              ),
+              width: 220,
+              child: HrSelect(_shTo, {'': 'Giờ chung công ty', for (final x in shifts) '${x['id']}': '${x['name']} (${x['start']}–${x['end']})'}, (v) => _shTo = v),
             ),
-            FilledButton(onPressed: _assign, child: const Text('Xếp ca')),
+            Btn('Xếp ca', kind: BtnKind.primary, onTap: _assign),
           ],
         ),
         children: [
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: members.isNotEmpty && members.every((x) => _sel.contains(x['userId'])),
-            onChanged: (v) => setState(() => v == true ? _sel.addAll(members.map((x) => x['userId'] as int)) : _sel.clear()),
-            title: Text(
-              'Chọn tất cả',
-              style: TextStyle(color: n.mut, fontWeight: FontWeight.w600),
+          const SizedBox(height: 12),
+          Container(
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: n.line))),
+            child: Row(
+              children: [
+                cell(check(allOn, (v) => setState(() => v ? _sel.addAll(members.map((x) => x['userId'] as int)) : _sel.clear())), w: 36, head: true),
+                cell(Text('Nhân viên', style: th), flex: 4, head: true),
+                cell(Text('Phòng ban', style: th), flex: 2, head: true),
+                cell(Text('Ca hiện tại', style: th), flex: 2, head: true),
+              ],
             ),
           ),
           for (final x in members)
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: _sel.contains(x['userId']),
-              onChanged: (v) => setState(() => v == true ? _sel.add(x['userId'] as int) : _sel.remove(x['userId'])),
-              secondary: x['shiftId'] != null ? HrChip('${shifts.where((y) => y['id'] == x['shiftId']).firstOrNull?['name'] ?? ''}') : Text('Giờ chung', style: TextStyle(color: n.faint)),
-              title: Row(
+            Container(
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: n.line))),
+              child: Row(
                 children: [
-                  Avatar(s, s.userById(x['userId'] as int), size: 26),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text('${x['name']}', overflow: TextOverflow.ellipsis)),
+                  cell(check(_sel.contains(x['userId']), (v) => setState(() => v ? _sel.add(x['userId'] as int) : _sel.remove(x['userId']))), w: 36),
+                  cell(
+                    Row(
+                      children: [
+                        Avatar(s, s.userById(x['userId'] as int), size: 26),
+                        const SizedBox(width: 4),
+                        Flexible(child: Text('${x['name']}', overflow: TextOverflow.ellipsis, style: TextStyle(color: n.tx, fontSize: 14))),
+                      ],
+                    ),
+                    flex: 4,
+                  ),
+                  cell(Text(_dept(x['deptId']), style: TextStyle(color: n.tx, fontSize: 14)), flex: 2),
+                  cell(
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: x['shiftId'] != null ? HrChip('${shifts.where((y) => y['id'] == x['shiftId']).firstOrNull?['name'] ?? ''}') : Text('Giờ chung', style: TextStyle(color: n.faint, fontSize: 14)),
+                    ),
+                    flex: 2,
+                  ),
                 ],
               ),
-              subtitle: Text(_dept(x['deptId'])),
             ),
         ],
       ),
@@ -645,25 +675,28 @@ class _PeoplePageState extends State<PeoplePage> {
 
   void _editShift(Map? x) => _form(
     x == null ? 'Thêm ca' : 'Sửa ca',
+    icon: 'clock',
     [
       HrField('name', 'Tên ca', value: '${x?['name'] ?? ''}', max: 40, required: true, hint: 'Ca sáng'),
-      HrField('start', 'Bắt đầu', kind: 'time', value: '${x?['start'] ?? '08:00'}', half: true, required: true),
-      HrField('end', 'Kết thúc', kind: 'time', value: '${x?['end'] ?? '17:00'}', half: true, required: true),
-      HrField('color', 'Màu', kind: 'color', value: '${x?['color'] ?? '#D0313A'}'),
+      HrField('start', 'Bắt đầu', kind: 'time', value: '${x?['start'] ?? '08:00'}', row: 1, flex: 3, required: true),
+      HrField('end', 'Kết thúc', kind: 'time', value: '${x?['end'] ?? '17:00'}', row: 1, flex: 3, required: true),
+      HrField('color', 'Màu', kind: 'color', value: '${x?['color'] ?? '#D0313A'}', row: 1, flex: 1),
     ],
     (v) => s.api.post('/api/hr/shifts', {...v, 'id': ?x?['id']}),
     'Đã lưu ca',
   );
 
   Future<void> _delShift(Map x) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text('Xoá ${x['name']}?'),
-        content: const Text('Người đang ở ca này sẽ về giờ chung công ty.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Thôi')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Xoá')),
+    final n = context.neo;
+    final ok = await showWebModal<bool>(
+      context,
+      maxWidth: 460,
+      builder: (c) => ModalBody(
+        title: 'Xoá ${x['name']}?',
+        children: [
+          const SizedBox(height: 12),
+          Text('Người đang ở ca này sẽ về giờ chung công ty.', style: TextStyle(color: n.mut)),
+          formActions([Btn('Thôi', onTap: () => Navigator.pop(c)), Btn('Xoá', kind: BtnKind.danger, onTap: () => Navigator.pop(c, true))]),
         ],
       ),
     );
@@ -689,21 +722,25 @@ class _PeoplePageState extends State<PeoplePage> {
     final none = rows.where((r) => r['set'] != true).length;
     final month = d['month'] as String;
     String dash(num v, String t) => v == 0 ? '—' : t;
+    Widget t(String v, {bool b = false}) => Text(v, style: TextStyle(color: n.tx, fontSize: 14, fontWeight: b ? FontWeight.w700 : FontWeight.w400));
     Widget stat(String k, String v) => Container(
-      width: 200,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(12)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(k, style: TextStyle(color: n.mut, fontSize: 12.5)),
-          Text(v, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 2),
+          Text(v, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: n.tx)),
         ],
       ),
     );
-    void month0(int k) {
+    Future<void> pick() async {
+      final cur = DateTime(int.parse(month.substring(0, 4)), int.parse(month.substring(5, 7)));
+      final d = await showDatePicker(context: context, initialDate: cur, firstDate: DateTime(2020), lastDate: DateTime(2100), initialDatePickerMode: DatePickerMode.year);
+      if (d == null) return;
       setState(() {
-        _month = shiftMonth(_month, k);
+        _month = '${d.year}-${d.month.toString().padLeft(2, '0')}';
         _d = null;
       });
       _load();
@@ -712,54 +749,95 @@ class _PeoplePageState extends State<PeoplePage> {
     return [
       hrPanel(
         context,
+        gap: 0,
         title: 'Bảng lương tháng ${month.substring(5)}/${month.substring(0, 4)}',
         trailing: Wrap(
-          spacing: 6,
+          spacing: 10,
+          runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            IconButton(tooltip: 'Tháng trước', onPressed: () => month0(-1), icon: const Icon(Icons.chevron_left)),
-            Text(monthName(_month), style: const TextStyle(fontWeight: FontWeight.w700)),
-            IconButton(tooltip: 'Tháng sau', onPressed: () => month0(1), icon: const Icon(Icons.chevron_right)),
-            OutlinedButton.icon(onPressed: () => _csv('payroll'), icon: const Icon(Icons.download, size: 16), label: const Text('Xuất CSV')),
+            MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: pick,
+                child: Container(
+                  width: 180,
+                  height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(color: n.bg, borderRadius: BorderRadius.circular(10), border: Border.all(color: n.line)),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(monthName(_month), style: hrInputText.copyWith(color: n.tx))),
+                      NeoIcon('calendar', size: 16, color: n.tx),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Btn('Xuất CSV', icon: 'download', iconSize: 14, small: true, onTap: () => _csv('payroll')),
           ],
         ),
         children: [
-          Wrap(spacing: 10, runSpacing: 10, children: [stat('Ngày công chuẩn', '${d['std']}'), stat('Tổng thực nhận', vnd(d['total'] as num)), stat('Chưa nhập lương', '$none người')]),
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, c) {
+              final cols = ((c.maxWidth + 10) / 180).floor().clamp(1, 3);
+              final w = (c.maxWidth - 10 * (cols - 1)) / cols;
+              return Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (final x in [stat('Ngày công chuẩn', '${d['std']}'), stat('Tổng thực nhận', vnd(d['total'] as num)), stat('Chưa nhập lương', '$none người')]) SizedBox(width: w, child: x),
+                ],
+              );
+            },
+          ),
           const SizedBox(height: 12),
-          Text(
-            '${d['partial'] == true ? 'Tháng chưa hết: số ngày công mới tính đến hôm nay. ' : ''}Lương = lương cơ bản ÷ ngày công chuẩn × ngày công được trả (đi làm, làm từ xa, công tác, nghỉ phép, nghỉ ốm) + phụ cấp + tăng ca đã duyệt − khoản trừ cố định. Chưa tính thuế TNCN; đây là bảng tham khảo, kế toán kiểm lại trước khi trả.',
+          Text.rich(
+            TextSpan(
+              children: [
+                if (d['partial'] == true) const TextSpan(text: 'Tháng chưa hết:', style: TextStyle(fontWeight: FontWeight.w700)),
+                TextSpan(
+                  text:
+                      '${d['partial'] == true ? ' số ngày công mới tính đến hôm nay. ' : ''}Lương = lương cơ bản ÷ ngày công chuẩn × ngày công được trả (đi làm, làm từ xa, công tác, nghỉ phép, nghỉ ốm) + phụ cấp + tăng ca đã duyệt − khoản trừ cố định. Chưa tính thuế TNCN; đây là bảng tham khảo, kế toán kiểm lại trước khi trả.',
+                ),
+              ],
+            ),
             style: TextStyle(color: n.mut, fontSize: 13),
           ),
         ],
       ),
       hrPanel(
         context,
+        gap: 0,
         children: [
-          _RTable(
-            const [('Nhân viên', 3), ('Lương cơ bản', 2), ('Công', 1), ('Nghỉ KL / vắng', 1), ('Muộn', 1), ('Tăng ca', 2), ('Phụ cấp', 2), ('Khoản trừ', 2), ('Thực nhận', 2), ('', 0)],
-            minWide: 1100,
+          HrTable(
+            const ['Nhân viên', 'Lương cơ bản', 'Công', 'Nghỉ KL / vắng', 'Muộn', 'Tăng ca', 'Phụ cấp', 'Khoản trừ', 'Thực nhận', ''],
             [
               for (final r in rows)
                 [
                   Wrap(
-                    spacing: 8,
+                    spacing: 4,
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Avatar(s, s.userById(r['userId'] as int), size: 26),
-                      Text('${r['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                      if (r['leader'] == true) const HrChip('Lãnh đạo'),
+                      Text('${r['name']}', style: TextStyle(fontWeight: FontWeight.w700, color: n.tx, fontSize: 14)),
+                      if (r['leader'] == true) const Padding(padding: EdgeInsets.only(left: 4), child: HrChip('Lãnh đạo')),
                     ],
                   ),
-                  r['set'] == true ? Text(vnd(r['base'] as num)) : Text('Chưa nhập', style: TextStyle(color: n.faint)),
-                  Text('${r['paidDays']}/${d['std']}'),
-                  Text(dash((r['unpaid'] as num) + (r['absent'] as num), '${(r['unpaid'] as num) + (r['absent'] as num)}')),
-                  Text(dash(r['late'] as num, '${r['late']} lần · ${r['lateMin']}′')),
-                  Text(dash(r['otMin'] as num, '${fnum(((r['otMin'] as num) / 6).round() / 10)} giờ · ${vnd(r['ot'] as num)}')),
-                  Text(dash(r['allowance'] as num, vnd(r['allowance'] as num))),
-                  Text(dash(r['deduct'] as num, '−${vnd(r['deduct'] as num)}')),
-                  Text(vnd(r['net'] as num), style: const TextStyle(fontWeight: FontWeight.w800)),
-                  OutlinedButton.icon(onPressed: () => _salary(r), icon: const Icon(Icons.edit_outlined, size: 16), label: const Text('Lương')),
+                  r['set'] == true ? t(vnd(r['base'] as num)) : Text('Chưa nhập', style: TextStyle(color: n.faint, fontSize: 14)),
+                  t('${r['paidDays']}/${d['std']}'),
+                  t(dash((r['unpaid'] as num) + (r['absent'] as num), '${(r['unpaid'] as num) + (r['absent'] as num)}')),
+                  t(dash(r['late'] as num, '${r['late']} lần · ${r['lateMin']}′')),
+                  t(dash(r['otMin'] as num, '${fnum(((r['otMin'] as num) / 6).round() / 10)} giờ · ${vnd(r['ot'] as num)}')),
+                  t(dash(r['allowance'] as num, vnd(r['allowance'] as num))),
+                  t(dash(r['deduct'] as num, '−${vnd(r['deduct'] as num)}')),
+                  t(vnd(r['net'] as num), b: true),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Btn('Lương', icon: 'edit', iconSize: 14, small: true, onTap: () => _salary(r)),
+                  ),
                 ],
             ],
           ),
@@ -770,11 +848,12 @@ class _PeoplePageState extends State<PeoplePage> {
 
   void _salary(Map r) => _form(
     'Lương của ${r['name']}',
+    icon: 'coin',
     [
       HrField('base', 'Lương cơ bản / tháng (đồng)', kind: 'money', value: '${r['base']}', hint: '10.000.000'),
-      HrField('allowance', 'Phụ cấp / tháng', kind: 'money', value: '${r['allowance']}', half: true, hint: 'Ăn trưa, xăng xe…'),
-      HrField('deduct', 'Khoản trừ cố định / tháng', kind: 'money', value: '${r['deduct']}', half: true, hint: 'BHXH phần người lao động…'),
-      HrField('otRate', 'Hệ số tăng ca', kind: 'num', value: '${r['otRate'] ?? 1.5}'),
+      HrField('allowance', 'Phụ cấp / tháng', kind: 'money', value: '${r['allowance']}', row: 1, flex: 4, hint: 'Ăn trưa, xăng xe…'),
+      HrField('deduct', 'Khoản trừ cố định / tháng', kind: 'money', value: '${r['deduct']}', row: 1, flex: 4, hint: 'BHXH phần người lao động…'),
+      HrField('otRate', 'Hệ số tăng ca', kind: 'num', value: '${r['otRate'] ?? 1.5}', row: 1, flex: 3),
     ],
     (v) => s.api.post('/api/hr/payroll/salary', {'userId': r['userId'], ...v}),
     'Đã lưu lương',
@@ -843,105 +922,3 @@ class _PeoplePageState extends State<PeoplePage> {
 /// CSV: mọi ô trong ngoặc kép, dấu " nhân đôi, xuống dòng CRLF (Excel mở đúng tiếng Việt nhờ BOM).
 String hrCsvText(List<List<Object?>> rows) => rows.map((r) => r.map((v) => '"${'${v ?? ''}'.replaceAll('"', '""')}"').join(',')).join('\r\n');
 
-/// Bảng .rtable của web: máy tính là bảng cột co giãn; màn hẹp thành thẻ có nhãn từng ô (không cuộn ngang).
-class _RTable extends StatelessWidget {
-  const _RTable(this.cols, this.rows, {this.minWide = 900});
-  final List<(String, int)> cols; // nhãn, độ rộng tương đối (0 = cột nút)
-  final List<List<Widget>> rows;
-  final double minWide;
-  @override
-  Widget build(BuildContext context) {
-    final n = context.neo;
-    return LayoutBuilder(
-      builder: (context, c) {
-        if (c.maxWidth >= minWide) {
-          Widget line(List<Widget> cells) => Container(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: n.line)),
-            ),
-            child: Row(
-              children: [
-                for (var i = 0; i < cols.length; i++)
-                  cols[i].$2 == 0
-                      ? cells[i]
-                      : Expanded(
-                          flex: cols[i].$2,
-                          child: Padding(padding: const EdgeInsets.only(right: 10), child: cells[i]),
-                        ),
-              ],
-            ),
-          );
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              line([
-                for (final h in cols)
-                  h.$2 == 0
-                      ? const SizedBox(width: 96)
-                      : Text(
-                          h.$1,
-                          style: TextStyle(color: n.mut, fontSize: 12.5, fontWeight: FontWeight.w700),
-                        ),
-              ]),
-              for (final r in rows)
-                line([
-                  for (var i = 0; i < r.length; i++)
-                    cols[i].$2 == 0
-                        ? SizedBox(
-                            width: 96,
-                            child: Align(alignment: Alignment.centerRight, child: r[i]),
-                          )
-                        : r[i],
-                ]),
-            ],
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final r in rows)
-              Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: n.card,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: n.line),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    r.first,
-                    const SizedBox(height: 8),
-                    for (var i = 1; i < r.length; i++)
-                      if (cols[i].$1.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 3),
-                          child: Row(
-                            children: [
-                              SizedBox(
-                                width: 120,
-                                child: Text(cols[i].$1, style: TextStyle(color: n.mut, fontSize: 13)),
-                              ),
-                              Expanded(
-                                child: Align(alignment: Alignment.centerLeft, child: r[i]),
-                              ),
-                            ],
-                          ),
-                        ),
-                    for (var i = 1; i < r.length; i++)
-                      if (cols[i].$1.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Align(alignment: Alignment.centerLeft, child: r[i]),
-                        ),
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}

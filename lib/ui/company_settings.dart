@@ -9,7 +9,11 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import '../store.dart';
 import '../theme.dart';
+import 'admin.dart' show pageCols;
 import 'common.dart';
+import 'daily_kit.dart' show Btn, BtnKind, isPhone, mix, pagePad, webEmpty;
+import 'icons.dart';
+import 'jobs.dart' show HrHeader, hrCheck, hrToast, hrField, hrInput, hrInputText;
 
 // ---- dùng chung với Quản trị (admin.dart)
 
@@ -39,36 +43,6 @@ const deptIcons = [
   'rocket',
   'folder',
 ];
-
-/// Tên biểu tượng của web (phòng ban, nhóm) -> biểu tượng Material.
-const webIcons = {
-  'building': Icons.business,
-  'crown': Icons.workspace_premium_outlined,
-  'chart': Icons.bar_chart,
-  'coin': Icons.paid_outlined,
-  'users': Icons.groups_outlined,
-  'code': Icons.code,
-  'megaphone': Icons.campaign_outlined,
-  'palette': Icons.palette_outlined,
-  'scale': Icons.balance,
-  'briefcase': Icons.work_outline,
-  'truck': Icons.local_shipping_outlined,
-  'headset': Icons.headset_mic_outlined,
-  'wrench': Icons.build_outlined,
-  'film': Icons.movie_outlined,
-  'camera': Icons.photo_camera_outlined,
-  'book': Icons.menu_book_outlined,
-  'flask': Icons.science_outlined,
-  'box': Icons.inventory_2_outlined,
-  'heart': Icons.favorite_border,
-  'star': Icons.star_outline,
-  'rocket': Icons.rocket_launch_outlined,
-  'folder': Icons.folder_outlined,
-  'bolt': Icons.bolt,
-  'lock': Icons.lock_outline,
-  'flag': Icons.flag_outlined,
-};
-IconData webIcon(String? k) => webIcons[k] ?? Icons.folder_outlined;
 
 Color hexColor(Object? s, [Color fallback = const Color(0xFF7C5CFF)]) => s is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(s) ? Color(int.parse('FF${s.substring(1)}', radix: 16)) : fallback;
 
@@ -101,34 +75,20 @@ String guessDeptIcon(Map d) {
 
 String deptColorOf(Map d) => d['color'] as String? ?? deptColors[((d['id'] ?? 0) as int) % deptColors.length];
 
-/// Ảnh / biểu tượng phòng ban (deptAvatar của web).
-class DeptAvatar extends StatelessWidget {
-  const DeptAvatar(this.store, this.d, {super.key, this.size = 40});
-  final Store store;
-  final Map d;
-  final double size;
-  @override
-  Widget build(BuildContext context) => Container(
-    width: size,
-    height: size,
-    clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(color: hexColor(deptColorOf(d)), borderRadius: BorderRadius.circular(size * .28)),
-    child: d['image'] != null
-        ? Image.network(store.api.abs(d['image'] as String), headers: store.api.authHeaders, fit: BoxFit.cover)
-        : Icon(webIcon(d['icon'] as String? ?? guessDeptIcon(d)), color: Colors.white, size: size * .5),
-  );
-}
-
-/// Khung một mục (section.panel của web).
+/// Khung một mục section.panel của web: nền --card, viền, bo 14, đệm 20; h2 17px (biểu tượng 18 cách 8),
+/// đoạn ghi chú p.muted cách tiêu đề 4 và cách nội dung [noteGap] (12).
 class AdminPanel extends StatelessWidget {
-  const AdminPanel(this.title, {super.key, required this.children, this.icon, this.note});
+  const AdminPanel(this.title, {super.key, required this.children, this.icon, this.note, this.noteWidget, this.noteGap = 12});
   final String title;
-  final IconData? icon;
+  final Object? icon; // tên biểu tượng web hoặc IconData
   final String? note;
+  final Widget? noteWidget;
+  final double noteGap;
   final List<Widget> children;
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
+    final hasNote = note != null || noteWidget != null;
     // Material (không phải Container có màu) để ô đánh dấu dạng ListTile bên trong vẫn hiện hiệu ứng bấm
     return Material(
       color: n.card,
@@ -137,7 +97,7 @@ class AdminPanel extends StatelessWidget {
         side: BorderSide(color: n.line),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -145,19 +105,22 @@ class AdminPanel extends StatelessWidget {
               header: true,
               child: Row(
                 children: [
-                  if (icon != null) ...[Icon(icon, size: 18), const SizedBox(width: 8)],
+                  if (icon != null) ...[
+                    switch (icon) {
+                      final String k => NeoIcon(k, size: 18, color: n.tx),
+                      final IconData d => Icon(d, size: 18, color: n.tx),
+                      _ => const SizedBox.shrink(),
+                    },
+                    const SizedBox(width: 8),
+                  ],
                   Expanded(
-                    child: Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                    child: Text(title, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: n.tx, height: 1.3)),
                   ),
                 ],
               ),
             ),
-            if (note != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(note!, style: TextStyle(color: n.mut, fontSize: 13.5)),
-              ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 4),
+            if (hasNote) ...[noteWidget ?? Text(note!, style: TextStyle(color: n.mut, fontSize: 15)), SizedBox(height: noteGap)] else const SizedBox(height: 8),
             ...children,
           ],
         ),
@@ -166,48 +129,12 @@ class AdminPanel extends StatelessWidget {
   }
 }
 
-/// Tiêu đề trang (header.top của web).
-class PageHead extends StatelessWidget {
-  const PageHead(this.icon, this.title, this.sub, {super.key});
-  final IconData icon;
-  final String title, sub;
-  @override
-  Widget build(BuildContext context) {
-    final n = context.neo;
-    return Row(
-      children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(color: n.acc.withValues(alpha: .14), borderRadius: BorderRadius.circular(11)),
-          child: Icon(icon, color: n.acc, size: 20),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-              Text(sub, style: TextStyle(color: n.mut, fontSize: 13)),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
+void adminToast(BuildContext context, String msg, [int ms = 4000]) => hrToast(context, msg, ms);
 
-void adminToast(BuildContext context, String msg, [int ms = 4000]) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-  SnackBar(
-    content: Text(msg),
-    duration: Duration(milliseconds: ms),
-  ),
-);
-
-/// Ô chọn màu tròn.
+/// Ô chọn màu tròn .sw của web (30px, viền trong mờ; đang chọn có vòng --tx); [color] null: ô "mặc định" sọc chéo.
 class Swatch extends StatelessWidget {
   const Swatch(this.color, {super.key, required this.on, required this.onTap, this.label});
-  final Color? color; // null: "mặc định"
+  final Color? color;
   final bool on;
   final VoidCallback onTap;
   final String? label;
@@ -218,22 +145,56 @@ class Swatch extends StatelessWidget {
       button: true,
       selected: on,
       label: label,
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: color ?? n.card2,
-            shape: BoxShape.circle,
-            border: Border.all(color: on ? n.tx : n.line, width: on ? 2.5 : 1),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              boxShadow: on ? [BoxShadow(color: n.card, spreadRadius: 2), BoxShadow(color: n.tx, spreadRadius: 4)] : null,
+            ),
+            child: ClipOval(
+              child: CustomPaint(
+                painter: _SwPaint(color, n.card2, n.line),
+                child: const SizedBox.expand(),
+              ),
+            ),
           ),
-          child: color == null ? Icon(Icons.block, size: 16, color: n.faint) : (on ? const Icon(Icons.check, size: 16, color: Colors.white) : null),
         ),
       ),
     );
   }
+}
+
+class _SwPaint extends CustomPainter {
+  _SwPaint(this.color, this.a, this.b);
+  final Color? color;
+  final Color a, b;
+  @override
+  void paint(Canvas c, Size s) {
+    final r = Offset.zero & s;
+    if (color != null) {
+      c.drawRect(r, Paint()..color = color!);
+    } else {
+      // repeating-linear-gradient(45deg, card2 0 4px, line 4px 8px)
+      c.drawRect(r, Paint()..color = a);
+      final p = Paint()
+        ..color = b
+        ..strokeWidth = 4 / math.sqrt2 * 1.4;
+      for (var x = -s.height; x < s.width + s.height; x += 8 * math.sqrt2) {
+        c.drawLine(Offset(x, s.height), Offset(x + s.height, 0), p);
+      }
+    }
+    c.drawCircle(s.center(Offset.zero), s.width / 2 - .5, Paint()
+      ..style = PaintingStyle.stroke
+      ..color = const Color(0x26000000));
+  }
+
+  @override
+  bool shouldRepaint(_SwPaint o) => o.color != color || o.a != a || o.b != b;
 }
 
 // ---- ảnh: chọn, cắt giữa theo đúng cỡ của web (PICK), tải lên /api/upload
@@ -272,17 +233,8 @@ Future<String?> pickAndUploadImage(Store s, String kind) async {
 }
 
 const verifyStatus = {'none': 'Chưa xác minh', 'pending': 'Đang chờ duyệt', 'verified': 'Đã xác minh', 'rejected': 'Bị từ chối'};
-const _badgeColors = {'gold': Color(0xFFF5C400), 'blue': Color(0xFF1D9BF0), 'red': Color(0xFFE8192F), 'grey': Color(0xFF9CA6B4)};
-
 /// Tích xác minh của công ty (badgeIcon của web).
-Widget companyBadge(Map c, [double size = 18]) {
-  final col = _badgeColors[c['badge']];
-  if (col == null) return const SizedBox.shrink();
-  return Tooltip(
-    message: 'Đã xác minh · ${c['badgeName'] ?? ''}',
-    child: Icon(Icons.verified, color: col, size: size, semanticLabel: 'Đã xác minh: ${c['badgeName'] ?? ''}'),
-  );
-}
+Widget companyBadge(Map c, [double size = 18]) => VerifiedBadge(c, size: size);
 
 // ---------------------------------------------------------------- Cài đặt công ty
 
@@ -433,182 +385,212 @@ class _CompanySettingsPageState extends State<CompanySettingsPage> {
   Widget build(BuildContext context) {
     final n = context.neo;
     final depts = _depts;
+    final head = HrHeader(null, 'Cài đặt công ty', _admin ? 'Ảnh đại diện, banner, thông tin công ty và giao diện phòng ban' : 'Giao diện phòng ban bạn phụ trách', pad: 24, store: s);
     if (!_admin && depts.isEmpty) {
-      return Center(
-        child: Text('Chỉ quản trị viên hoặc trưởng / phó phòng mở được trang này.', style: TextStyle(color: n.mut)),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          head,
+          Expanded(child: webEmpty(context, 'Chỉ quản trị viên hoặc trưởng / phó phòng mở được trang này.')),
+        ],
       );
     }
-    return LayoutBuilder(
-      builder: (context, c) {
-        final wide = c.maxWidth >= 1000;
-        final pad = c.maxWidth >= 760 ? 24.0 : 14.0;
-        final left = <Widget>[if (_admin) _profile(n)];
-        final right = <Widget>[if (_admin) _slidesPanel(n), if (depts.isNotEmpty) _deptPanel(n, depts)];
-        Widget col(List<Widget> xs) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [for (final x in xs) Padding(padding: const EdgeInsets.only(bottom: 16), child: x)],
-        );
-        return AbsorbPointer(
-          absorbing: _busy,
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(pad, 16, pad, 24),
-            children: [
-              PageHead(Icons.settings_outlined, 'Cài đặt công ty', _admin ? 'Ảnh đại diện, banner, thông tin công ty và giao diện phòng ban' : 'Giao diện phòng ban bạn phụ trách'),
-              if (_busy) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator(minHeight: 2)) else const SizedBox(height: 10),
-              const SizedBox(height: 8),
-              if (wide && left.isNotEmpty)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: col(left)),
-                    const SizedBox(width: 16),
-                    Expanded(child: col(right)),
-                  ],
-                )
-              else
-                col([...left, ...right]),
-            ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        head,
+        if (_busy) const LinearProgressIndicator(minHeight: 2),
+        Expanded(
+          child: AbsorbPointer(
+            absorbing: _busy,
+            child: ListView(
+              padding: pagePad(context),
+              children: [
+                _admin ? pageCols(tall: _profile(n), side: [_slidesPanel(n), if (depts.isNotEmpty) _deptPanel(n, depts)]) : _deptPanel(n, depts),
+              ],
+            ),
           ),
-        );
-      },
+        ),
+      ],
     );
   }
+
+  /// label.field: nhãn 13/700 cách trên 14.
+  Widget _field(String label, Widget child) => Padding(padding: const EdgeInsets.only(top: 14), child: hrField(context, label, child));
 
   Widget _profile(Neo n) {
     final c = _co;
     final verified = c['verifyStatus'] == 'verified';
     final accent = hexColor(c['accent'], const Color(0xFFD0313A));
     final desc = '${c['description'] ?? ''}';
+    Widget darkBtn(String? label, String icon, VoidCallback onTap) => MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(color: Colors.black.withValues(alpha: .55), borderRadius: BorderRadius.circular(10)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              NeoIcon(icon, size: 16, color: Colors.white),
+              if (label != null) ...[const SizedBox(width: 8), Text(label, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600))],
+            ],
+          ),
+        ),
+      ),
+    );
     return AdminPanel(
       'Hồ sơ công ty',
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: AspectRatio(
-            aspectRatio: 3,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                c['banner'] != null
-                    ? Image.network(s.api.abs(c['banner'] as String), headers: s.api.authHeaders, fit: BoxFit.cover)
-                    : DecoratedBox(
-                        decoration: BoxDecoration(gradient: LinearGradient(colors: [accent, Color.lerp(accent, const Color(0xFF0E1014), .65)!])),
-                      ),
-                Positioned(
-                  right: 8,
-                  bottom: 8,
-                  child: Wrap(
-                    spacing: 6,
+        const SizedBox(height: 6), // .co-card cách tiêu đề 14
+        Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(14)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LayoutBuilder(
+                builder: (context, b) => SizedBox(
+                  height: (b.maxWidth / 3).clamp(0, 220),
+                  child: Stack(
+                    fit: StackFit.expand,
                     children: [
-                      FilledButton.tonalIcon(onPressed: () => _pick('co-banner'), icon: const Icon(Icons.image_outlined, size: 16), label: Text(c['banner'] != null ? 'Đổi banner' : 'Thêm banner')),
-                      if (c['banner'] != null) IconButton.filledTonal(tooltip: 'Xoá banner', onPressed: () => _co2({'banner': null}), icon: const Icon(Icons.delete_outline, size: 18)),
+                      c['banner'] != null
+                          ? Image.network(s.api.abs(c['banner'] as String), headers: s.api.authHeaders, fit: BoxFit.cover)
+                          : DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: const Alignment(-.87, -.5),
+                                  end: const Alignment(.87, .5),
+                                  colors: [accent, Color.lerp(const Color(0xFF0E1014), accent, .35)!],
+                                ),
+                              ),
+                            ),
+                      Positioned(
+                        right: 10,
+                        bottom: 10,
+                        child: Row(
+                          children: [
+                            darkBtn(c['banner'] != null ? 'Đổi banner' : 'Thêm banner', 'image', () => _pick('co-banner')),
+                            if (c['banner'] != null) ...[const SizedBox(width: 6), darkBtn(null, 'trash', () => _co2({'banner': null}))],
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
-              ],
-            ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // .co-big: margin-top -36 (ảnh trồi lên banner, hàng chỉ cao 84 − 36)
+                    SizedBox(
+                      width: 84,
+                      height: 48,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Positioned(
+                            top: -36,
+                            left: 0,
+                            child: Semantics(
+                        button: true,
+                        label: 'Đổi ảnh đại diện công ty',
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            onTap: () => _pick('co-avatar'),
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Container(
+                                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), boxShadow: [BoxShadow(color: n.card2, spreadRadius: 5)]),
+                                  child: Cav(s, c, size: 84, radius: 20),
+                                ),
+                                Positioned(
+                                  right: -4,
+                                  bottom: -4,
+                                  child: Container(
+                                    width: 28,
+                                    height: 28,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(color: n.acc, shape: BoxShape.circle),
+                                    child: const NeoIcon('image', size: 15, color: Colors.white),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text('${c['name'] ?? ''}', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: n.tx)),
+                                ),
+                                const SizedBox(width: 8),
+                                companyBadge(c, 20),
+                              ],
+                            ),
+                            Text('${c['planName'] ?? ''}${desc.isNotEmpty ? ' · $desc' : ''}', style: TextStyle(color: n.mut, fontSize: 13)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Semantics(
-              button: true,
-              label: 'Đổi ảnh đại diện công ty',
-              child: InkWell(borderRadius: BorderRadius.circular(20), onTap: () => _pick('co-avatar'), child: _coFace(n, c, 72)),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          '${c['name'] ?? ''}',
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      companyBadge(c, 20),
-                    ],
-                  ),
-                  Text('${c['planName'] ?? ''}${desc.isNotEmpty ? ' · $desc' : ''}', style: TextStyle(color: n.mut, fontSize: 13)),
-                  Text('Xác minh: ${verifyStatus[c['verifyStatus']] ?? c['verifyStatus']}${verified ? ' · ${c['badgeName'] ?? ''}' : ''}', style: TextStyle(color: n.faint, fontSize: 12.5)),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: 12,
+          runSpacing: 12,
           children: [
-            OutlinedButton.icon(onPressed: () => _pick('co-avatar'), icon: const Icon(Icons.image_outlined, size: 18), label: const Text('Đổi ảnh đại diện')),
-            if (c['avatar'] != null)
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(foregroundColor: n.bad),
-                onPressed: () => _co2({'avatar': null}),
-                icon: const Icon(Icons.delete_outline, size: 18),
-                label: const Text('Xoá ảnh đại diện'),
-              ),
+            Btn('Đổi ảnh đại diện', icon: 'image', iconSize: 18, onTap: () => _pick('co-avatar')),
+            if (c['avatar'] != null) Btn('Xoá ảnh đại diện', icon: 'trash', iconSize: 18, kind: BtnKind.danger, onTap: () => _co2({'avatar': null})),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Text('Ảnh đại diện cắt vuông 256×256, banner 960×320 (tỉ lệ 3:1). Banner hiện ở đầu cột kênh của mọi người.', style: TextStyle(color: n.faint, fontSize: 13)),
-        const SizedBox(height: 14),
-        TextField(
-          controller: _name,
-          enabled: !verified,
-          maxLength: 80,
-          decoration: InputDecoration(labelText: 'Tên công ty${verified ? ' (đã khoá vì công ty đã xác minh)' : ''}', counterText: ''),
+        _field(
+          'Tên công ty${verified ? ' (đã khoá vì công ty đã xác minh)' : ''}',
+          TextField(controller: _name, enabled: !verified, maxLength: 80, style: hrInputText.copyWith(color: n.tx), decoration: hrInput(context)),
         ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _desc,
-          minLines: 2,
-          maxLines: 4,
-          maxLength: 300,
-          decoration: const InputDecoration(labelText: 'Mô tả ngắn', hintText: 'Ví dụ: Studio sản xuất nội dung số', counterText: ''),
+        _field(
+          'Mô tả ngắn',
+          TextField(controller: _desc, minLines: 2, maxLines: 4, maxLength: 300, style: hrInputText.copyWith(color: n.tx), decoration: hrInput(context, hint: 'Ví dụ: Studio sản xuất nội dung số')),
         ),
-        const SizedBox(height: 12),
-        Text('Màu nhận diện (dùng khi chưa có ảnh đại diện hoặc banner)', style: TextStyle(color: n.mut, fontSize: 13)),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final col in deptColors) Swatch(hexColor(col), on: _accent == col, label: 'Màu $col', onTap: () => setState(() => _accent = col)),
-            Swatch(null, on: _accent == null, label: 'Màu mặc định', onTap: () => setState(() => _accent = null)),
-          ],
+        _field(
+          'Màu nhận diện (dùng khi chưa có ảnh đại diện hoặc banner)',
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final col in deptColors) Swatch(hexColor(col), on: _accent == col, label: 'Màu $col', onTap: () => setState(() => _accent = col)),
+              Swatch(null, on: _accent == null, label: 'Màu mặc định', onTap: () => setState(() => _accent = null)),
+            ],
+          ),
         ),
         const SizedBox(height: 16),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FilledButton(onPressed: _saveCompany, child: const Text('Lưu thông tin công ty')),
-        ),
+        Align(alignment: Alignment.centerLeft, child: Btn('Lưu thông tin công ty', kind: BtnKind.primary, onTap: _saveCompany)),
       ],
-    );
-  }
-
-  Widget _coFace(Neo n, Map c, double size) {
-    final words = '${c['name'] ?? '?'}'.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    final ini = words.isEmpty ? '?' : (words.first[0] + (words.length > 1 ? words.last[0] : '')).toUpperCase();
-    return Container(
-      width: size,
-      height: size,
-      clipBehavior: Clip.antiAlias,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: c['accent'] != null ? hexColor(c['accent']) : n.card2, borderRadius: BorderRadius.circular(size * .26)),
-      child: c['avatar'] != null
-          ? Image.network(s.api.abs(c['avatar'] as String), headers: s.api.authHeaders, fit: BoxFit.cover, width: size, height: size)
-          : Text(
-              ini,
-              style: TextStyle(fontSize: size / 3.1, fontWeight: FontWeight.w800, color: c['accent'] != null ? Colors.white : n.tx),
-            ),
     );
   }
 
@@ -617,82 +599,61 @@ class _CompanySettingsPageState extends State<CompanySettingsPage> {
     return AdminPanel(
       'Banner Trang chủ',
       note: 'Hiện ở đầu Trang chủ của mọi người, tự chuyển mỗi 6 giây. Ảnh cắt 1440×480 (3:1); GIF động dưới 2 MB được giữ nguyên. Tối đa 6 banner, mỗi banner có thể gắn một liên kết.',
+      noteGap: 0,
       children: [
         for (var i = 0; i < sl.length; i++)
           Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: LayoutBuilder(
-              builder: (context, c) {
-                final img = ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+            padding: EdgeInsets.only(top: i == 0 ? 12 : 8),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
                   child: SizedBox(
-                    width: c.maxWidth >= 480 ? 120 : c.maxWidth,
+                    width: isPhone(context) ? 84 : 120,
                     child: AspectRatio(
                       aspectRatio: 3,
                       child: Image.network(s.api.abs(sl[i]['img'] as String), headers: s.api.authHeaders, fit: BoxFit.cover, semanticLabel: 'Banner ${i + 1}'),
                     ),
                   ),
-                );
-                final link = Focus(
-                  onFocusChange: (f) => f ? null : _saveLink(i),
-                  child: Semantics(
-                    label: 'Liên kết của banner ${i + 1}',
-                    child: TextField(
-                      controller: _links[i] ??= TextEditingController(text: sl[i]['link'] as String? ?? ''),
-                      decoration: const InputDecoration(hintText: 'Liên kết khi bấm vào (không bắt buộc)', isDense: true),
-                      onSubmitted: (_) => _saveLink(i),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Focus(
+                    onFocusChange: (f) => f ? null : _saveLink(i),
+                    child: Semantics(
+                      label: 'Liên kết của banner ${i + 1}',
+                      child: TextField(
+                        controller: _links[i] ??= TextEditingController(text: sl[i]['link'] as String? ?? ''),
+                        style: hrInputText.copyWith(color: n.tx),
+                        decoration: hrInput(context, hint: 'Liên kết khi bấm vào (không bắt buộc)'),
+                        onSubmitted: (_) => _saveLink(i),
+                      ),
                     ),
                   ),
-                );
-                final btns = [
-                  IconButton(
-                    tooltip: 'Đưa banner ${i + 1} lên trước',
-                    onPressed: i == 0
-                        ? null
-                        : () => _slidesSave(
-                            [...sl]
-                              ..insert(i - 1, sl[i])
-                              ..removeAt(i + 1),
-                          ),
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  IconButton(
-                    tooltip: 'Xoá banner ${i + 1}',
-                    onPressed: () => _slidesSave([...sl]..removeAt(i)),
-                    icon: Icon(Icons.delete_outline, color: n.bad),
-                  ),
-                ];
-                if (c.maxWidth >= 480) {
-                  return Row(
-                    children: [
-                      img,
-                      const SizedBox(width: 10),
-                      Expanded(child: link),
-                      ...btns,
-                    ],
-                  );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    img,
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(child: link),
-                        ...btns,
-                      ],
-                    ),
-                  ],
-                );
-              },
+                ),
+                const SizedBox(width: 8),
+                Btn(
+                  null,
+                  icon: 'chevL',
+                  small: true,
+                  tip: 'Đưa banner ${i + 1} lên trước',
+                  onTap: i == 0
+                      ? null
+                      : () => _slidesSave(
+                          [...sl]
+                            ..insert(i - 1, sl[i])
+                            ..removeAt(i + 1),
+                        ),
+                ),
+                const SizedBox(width: 8),
+                Btn(null, icon: 'trash', small: true, kind: BtnKind.danger, tip: 'Xoá banner ${i + 1}', onTap: () => _slidesSave([...sl]..removeAt(i))),
+              ],
             ),
           ),
-        if (sl.length < 6)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(onPressed: () => _pick('co-slide'), icon: const Icon(Icons.image_outlined, size: 18), label: const Text('Thêm banner')),
-          ),
+        if (sl.length < 6) ...[
+          const SizedBox(height: 12),
+          Align(alignment: Alignment.centerLeft, child: Btn('Thêm banner', icon: 'image', iconSize: 18, onTap: () => _pick('co-slide'))),
+        ],
       ],
     );
   }
@@ -703,106 +664,153 @@ class _CompanySettingsPageState extends State<CompanySettingsPage> {
     return AdminPanel(
       'Phòng ban',
       note: 'Mỗi phòng ban có biểu tượng hoặc ảnh riêng, hiện trên thanh bên trái khi bấm vào ảnh công ty.${_admin ? ' Trưởng và phó phòng cũng tự sửa được phòng của mình.' : ''}',
+      noteGap: 14,
       children: [
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
             for (final x in depts)
-              ChoiceChip(selected: x['id'] == _editDept, avatar: DeptAvatar(s, x, size: 24), label: Text('${x['name']}'), onSelected: (_) => setState(() => _pickDept(x['id'] as int))),
-          ],
-        ),
-        if (d != null && dr != null) ...[
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 16,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              DeptAvatar(s, {...d, 'icon': dr['icon'], 'color': dr['color']}, size: 92),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () => _pick('dept-image', d['id'] as int),
-                    icon: const Icon(Icons.image_outlined, size: 18),
-                    label: Text(d['image'] != null ? 'Đổi ảnh phòng ban' : 'Dùng ảnh riêng'),
-                  ),
-                  if (d['image'] != null) ...[
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(foregroundColor: n.bad),
-                      onPressed: () => _run(() => s.api.post('/api/departments/${d['id']}/profile', {'image': null})),
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      label: const Text('Bỏ ảnh, dùng biểu tượng'),
+              Semantics(
+                button: true,
+                selected: x['id'] == _editDept,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: () => setState(() => _pickDept(x['id'] as int)),
+                    child: Container(
+                      height: 38,
+                      padding: const EdgeInsets.only(left: 6, right: 12),
+                      decoration: BoxDecoration(
+                        color: x['id'] == _editDept ? mix(n.acc, .14, n.card2) : n.card2,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: x['id'] == _editDept ? n.acc : n.line),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Dav(s, x, size: 26, radius: 7),
+                          const SizedBox(width: 8),
+                          Flexible(child: Text('${x['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: n.tx))),
+                        ],
+                      ),
                     ),
-                  ],
-                ],
-              ),
-            ],
-          ),
-          if (d['image'] != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text('Phòng ban đang dùng ảnh riêng. Biểu tượng và màu bên dưới hiện khi bỏ ảnh.', style: TextStyle(color: n.faint, fontSize: 13)),
-            ),
-          if (_admin) ...[
-            const SizedBox(height: 14),
-            TextField(
-              controller: _dname,
-              maxLength: 60,
-              decoration: const InputDecoration(labelText: 'Tên phòng ban', counterText: ''),
-            ),
-          ],
-          const SizedBox(height: 14),
-          Text('Biểu tượng', style: TextStyle(color: n.mut, fontSize: 13)),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final k in deptIcons)
-                Semantics(
-                  selected: k == dr['icon'],
-                  child: IconButton(
-                    tooltip: k,
-                    isSelected: k == dr['icon'],
-                    style: IconButton.styleFrom(
-                      backgroundColor: k == dr['icon'] ? n.acc.withValues(alpha: .16) : n.card2,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                    onPressed: () => setState(() => dr['icon'] = k),
-                    icon: Icon(webIcon(k), size: 20, color: k == dr['icon'] ? n.acct : n.mut),
                   ),
                 ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Text('Màu nền', style: TextStyle(color: n.mut, fontSize: 13)),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [for (final col in deptColors) Swatch(hexColor(col), on: col == dr['color'], label: 'Màu $col', onTap: () => setState(() => dr['color'] = col))],
-          ),
-          if (_admin && d['kind'] != 'leadership') ...[
-            const SizedBox(height: 12),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: _contracts ?? false,
-              onChanged: (v) => setState(() => _contracts = v),
-              title: const Text('Phòng này dùng Hợp đồng', style: TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text('Nhân viên phòng thấy mục Hợp đồng, tạo và theo dõi hợp đồng bán hàng. Ban lãnh đạo và quản trị viên luôn thấy.', style: TextStyle(color: n.mut, fontSize: 12.5)),
-            ),
+              ),
           ],
-          const SizedBox(height: 14),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton(onPressed: _saveDept, child: const Text('Lưu phòng ban')),
+        ),
+        const SizedBox(height: 4),
+        if (d != null && dr != null)
+          Container(
+            margin: const EdgeInsets.only(top: 10),
+            padding: const EdgeInsets.only(top: 14),
+            decoration: BoxDecoration(border: Border(top: BorderSide(color: n.line))),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: 18,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Dav(s, {...d, 'icon': dr['icon'], 'color': dr['color']}, size: 92, radius: 24),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Btn(d['image'] != null ? 'Đổi ảnh phòng ban' : 'Dùng ảnh riêng', icon: 'image', iconSize: 18, onTap: () => _pick('dept-image', d['id'] as int)),
+                        if (d['image'] != null) ...[
+                          const SizedBox(height: 8),
+                          Btn('Bỏ ảnh, dùng biểu tượng', icon: 'trash', iconSize: 18, kind: BtnKind.danger, onTap: () => _run(() => s.api.post('/api/departments/${d['id']}/profile', {'image': null}))),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+                if (d['image'] != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text('Phòng ban đang dùng ảnh riêng. Biểu tượng và màu bên dưới hiện khi bỏ ảnh.', style: TextStyle(color: n.faint, fontSize: 13)),
+                  ),
+                if (_admin) _field('Tên phòng ban', TextField(controller: _dname, maxLength: 60, style: hrInputText.copyWith(color: n.tx), decoration: hrInput(context))),
+                _field(
+                  'Biểu tượng',
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: LayoutBuilder(
+                        builder: (context, c) {
+                          final k = ((c.maxWidth + 6) / 48).floor().clamp(1, 40);
+                          final w = (c.maxWidth - 6 * (k - 1)) / k;
+                          return Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final ic in deptIcons)
+                                Semantics(
+                                  button: true,
+                                  selected: ic == dr['icon'],
+                                  label: ic,
+                                  child: MouseRegion(
+                                    cursor: SystemMouseCursors.click,
+                                    child: GestureDetector(
+                                      onTap: () => setState(() => dr['icon'] = ic),
+                                      child: Container(
+                                        width: w,
+                                        height: 42,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: ic == dr['icon'] ? mix(n.acc, .12, n.bg) : n.bg,
+                                          borderRadius: BorderRadius.circular(10),
+                                          border: Border.all(color: ic == dr['icon'] ? n.acc : n.line),
+                                        ),
+                                        child: NeoIcon(ic, size: 20, color: ic == dr['icon'] ? n.acct : n.mut),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+                _field(
+                  'Màu nền',
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [for (final col in deptColors) Swatch(hexColor(col), on: col == dr['color'], label: 'Màu $col', onTap: () => setState(() => dr['color'] = col))],
+                  ),
+                ),
+                if (_admin && d['kind'] != 'leadership')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(padding: const EdgeInsets.only(top: 2), child: hrCheck(context, _contracts ?? false, (v) => setState(() => _contracts = v))),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Phòng này dùng Hợp đồng', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, height: 1.5, color: n.tx)),
+                              Text('Nhân viên phòng thấy mục Hợp đồng, tạo và theo dõi hợp đồng bán hàng. Ban lãnh đạo và quản trị viên luôn thấy.', style: TextStyle(color: n.mut, fontSize: 11.7, height: 1.5)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 16),
+                Align(alignment: Alignment.centerLeft, child: Btn('Lưu phòng ban', kind: BtnKind.primary, onTap: _saveDept)),
+              ],
+            ),
           ),
-        ],
       ],
     );
   }

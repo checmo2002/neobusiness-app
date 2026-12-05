@@ -14,6 +14,8 @@ import 'package:neobusiness/ui/voice.dart';
 import 'package:neobusiness/voice.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'golden/shot.dart' show loadFonts;
+
 class _SilentNotifier extends Notifier {
   @override
   Future<void> init() async {}
@@ -26,6 +28,7 @@ final server = Platform.environment['NEO_SERVER'];
 void main() {
   testWidgets('mọi mục của app vẽ được: quản trị và nhân viên, máy tính và điện thoại', (t) async {
     HttpOverrides.global = null;
+    await loadFonts(); // chữ thật (Be Vietnam Pro): chữ ô vuông mặc định của bài thử rộng hơn và báo tràn giả
     for (final email in ['huy@neo.test', 'tranthithuha@neo.test']) {
       SharedPreferences.setMockInitialValues({'server': server!});
       final prefs = await SharedPreferences.getInstance();

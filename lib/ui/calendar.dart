@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -7,6 +8,8 @@ import '../api.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'daily_kit.dart';
+import 'icons.dart';
 
 // Nhãn và màu giống bản web (KINDS, PSTATUS trong app.js)
 const eventKinds = {
@@ -25,7 +28,6 @@ const _pos = {
   'truong_phong': 'Trưởng phòng', 'pho_phong': 'Phó phòng', 'truong_nhom': 'Trưởng nhóm', 'nhan_vien': 'Nhân viên',
 };
 const _plannerPos = ['truong_phong', 'pho_phong', 'truong_nhom'];
-const _deptColors = [Color(0xFF5B7CFA), Color(0xFF2FB6A3), Color(0xFFE0884F), Color(0xFFB67AE8), Color(0xFFD9607A), Color(0xFF6AA84F), Color(0xFFC9A227), Color(0xFF4AA3D9), Color(0xFFE25555), Color(0xFF7C8594)];
 
 DateTime _ms(Object? v) => DateTime.fromMillisecondsSinceEpoch(v as int);
 DateTime dayOnly(DateTime t) => DateTime(t.year, t.month, t.day);
@@ -88,11 +90,8 @@ int? _defaultScope(Store s) => s.me['isAdmin'] == true || _leaderDept(s, s.me['d
 
 Color _statusColor(BuildContext context, String st) {
   final n = context.neo;
-  final dark = Theme.of(context).brightness == Brightness.dark;
-  return switch (st) { 'doing' => n.acc, 'done' => n.good, 'paused' => dark ? const Color(0xFFF5B84A) : const Color(0xFFA35F00), _ => n.mut };
+  return switch (st) { 'doing' => n.acc, 'done' => n.good, 'paused' => n.warn, _ => n.mut };
 }
-
-Color _warn(BuildContext context) => Theme.of(context).brightness == Brightness.dark ? const Color(0xFFF5B84A) : const Color(0xFFA35F00);
 
 void _toast(BuildContext context, String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
@@ -177,10 +176,10 @@ class _CalendarPageState extends State<CalendarPage> {
 
   Future<void> _openEvent(CalEvent? e, {DateTime? day}) async {
     if (e != null && !e.canEdit) {
-      await showDialog<void>(context: context, builder: (_) => _EventView(s, e));
+      await showWebModal<void>(context, builder: (_) => _EventView(s, e));
       return;
     }
-    final msg = await showDialog<String>(context: context, builder: (_) => EventForm(s, event: e, day: day));
+    final msg = await showWebModal<String>(context, builder: (_) => EventForm(s, event: e, day: day));
     if (msg != null && mounted) {
       _toast(context, msg);
       _load();
@@ -188,96 +187,77 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   Future<void> _openPlan(CalPlan? p) async {
-    final msg = await showDialog<String>(context: context, builder: (_) => PlanForm(s, plan: p));
+    final msg = await showWebModal<String>(context, builder: (_) => PlanForm(s, plan: p));
     if (msg != null && mounted) {
       _toast(context, msg);
       _load();
     }
   }
 
+
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    return LayoutBuilder(builder: (context, c) {
-      final narrow = c.maxWidth < 640;
-      final header = Padding(
-        padding: EdgeInsets.fromLTRB(narrow ? 12 : 20, 16, narrow ? 12 : 20, 8),
-        child: Wrap(spacing: 12, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: c.maxWidth - 40),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              const Text('Lịch và kế hoạch', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-              Text('Lịch họp, sự kiện, hạn chót và kế hoạch của công ty, phòng ban', style: TextStyle(color: n.mut, fontSize: 13)),
-            ]),
-          ),
-          SegmentedButton<String>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: 'month', icon: Icon(Icons.calendar_month_outlined, size: 18), label: Text('Lịch tháng')),
-              ButtonSegment(value: 'plans', icon: Icon(Icons.track_changes, size: 18), label: Text('Kế hoạch')),
-            ],
-            selected: {_tab},
-            onSelectionChanged: (v) => setState(() => _tab = v.first),
-          ),
-        ]),
-      );
-      final depts = s.departments.where((d) => d['visible'] == true).toList();
-      final filterVal = _filter == 'all' || _filter == 'co' || depts.any((d) => '${d['id']}' == _filter) ? _filter : 'all';
-      final bar = Padding(
-        padding: EdgeInsets.fromLTRB(narrow ? 12 : 20, 4, narrow ? 12 : 20, 12),
-        child: Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: narrow ? c.maxWidth - 24 : 280),
-            child: DropdownButtonFormField<String>(
-              initialValue: filterVal,
-              isExpanded: true,
-              decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
-              items: [
-                const DropdownMenuItem(value: 'all', child: Text('Tất cả lịch tôi xem được', overflow: TextOverflow.ellipsis)),
-                const DropdownMenuItem(value: 'co', child: Text('Toàn công ty')),
-                for (final d in depts) DropdownMenuItem(value: '${d['id']}', child: Text(d['name'] as String? ?? '', overflow: TextOverflow.ellipsis)),
-              ],
-              onChanged: (v) => setState(() => _filter = v ?? 'all'),
-            ),
-          ),
-          if (_tab == 'month')
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              IconButton(tooltip: 'Tháng trước', onPressed: () => _nav(-1), icon: const Icon(Icons.chevron_left)),
-              SizedBox(width: 118, child: Text('Tháng ${_month.month}, ${_month.year}', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800))),
-              IconButton(tooltip: 'Tháng sau', onPressed: () => _nav(1), icon: const Icon(Icons.chevron_right)),
-              const SizedBox(width: 4),
-              OutlinedButton(onPressed: () => _nav(0), child: const Text('Hôm nay')),
-            ]),
-          if (_canCreate && _events != null)
-            _tab == 'month'
-                ? FilledButton.icon(onPressed: () => _openEvent(null), icon: const Icon(Icons.add), label: const Text('Thêm lịch'))
-                : FilledButton.icon(onPressed: () => _openPlan(null), icon: const Icon(Icons.add), label: const Text('Thêm kế hoạch')),
-        ]),
-      );
-      final Widget body;
-      if (_err != null && _events == null) {
-        body = Padding(padding: const EdgeInsets.all(24), child: Text(_err!, style: TextStyle(color: n.bad)));
-      } else if (_events == null) {
-        body = Padding(padding: const EdgeInsets.all(24), child: Text('Đang tải lịch…', style: TextStyle(color: n.mut)));
-      } else if (_tab == 'plans') {
-        body = _PlansView(s, _plans.where((p) => _in(p.deptId)).toList(), canCreate: _canCreate, width: c.maxWidth, onOpen: _openPlan);
-      } else {
-        body = _monthView(context, c.maxWidth, narrow);
-      }
-      return RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(padding: const EdgeInsets.only(bottom: 20), children: [header, bar, body]),
-      );
-    });
+    final phone = isPhone(context);
+    final depts = s.departments.where((d) => d['visible'] == true).toList();
+    final filterVal = _filter == 'all' || _filter == 'co' || depts.any((d) => '${d['id']}' == _filter) ? _filter : 'all';
+    final select = WSelect<String>(filterVal, [('all', 'Tất cả lịch tôi xem được'), ('co', 'Toàn công ty'), for (final d in depts) ('${d['id']}', d['name'] as String? ?? '')], (v) => setState(() => _filter = v), height: 38);
+    final nav = Row(mainAxisSize: MainAxisSize.min, children: [
+      Ib('chevL', tip: 'Tháng trước', onTap: () => _nav(-1)),
+      const SizedBox(width: 6),
+      ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 150),
+        child: Text('Tháng ${_month.month}, ${_month.year}', textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: n.tx)),
+      ),
+      const SizedBox(width: 6),
+      Ib('chevR', tip: 'Tháng sau', onTap: () => _nav(1)),
+      const SizedBox(width: 6),
+      Btn('Hôm nay', small: true, onTap: () => _nav(0)),
+    ]);
+    final add = !_canCreate || _events == null
+        ? null
+        : _tab == 'month'
+            ? Btn.primary('Thêm lịch', icon: 'plus', onTap: () => _openEvent(null))
+            : Btn.primary('Thêm kế hoạch', icon: 'plus', onTap: () => _openPlan(null));
+    final bar = Container(
+      padding: EdgeInsets.symmetric(horizontal: phone ? 12 : 24, vertical: 12),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: n.line))),
+      child: phone
+          ? Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [select, if (_tab == 'month') nav, ?add])
+          : Row(children: [select, const SizedBox(width: 12), Expanded(child: _tab == 'month' ? Center(child: nav) : const SizedBox()), if (add != null) ...[const SizedBox(width: 12), add]]),
+    );
+    final Widget body;
+    if (_err != null && _events == null) {
+      body = Text(_err!, style: TextStyle(color: n.bad));
+    } else if (_events == null) {
+      body = Padding(padding: const EdgeInsets.all(8), child: Text('Đang tải lịch…', style: TextStyle(color: n.mut)));
+    } else if (_tab == 'plans') {
+      body = _PlansView(s, _plans.where((p) => _in(p.deptId)).toList(), canCreate: _canCreate, onOpen: _openPlan);
+    } else {
+      body = _monthView(context);
+    }
+    final seg = Seg<String>(const [('month', 'Lịch tháng', 'calendar'), ('plans', 'Kế hoạch', 'target')], _tab, (v) => setState(() => _tab = v));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TopBar(s, 'Lịch và kế hoạch', sub: 'Lịch họp, sự kiện, hạn chót và kế hoạch của công ty, phòng ban', actions: [if (!phone) seg]),
+      if (phone) Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 0), child: Align(alignment: Alignment.centerLeft, child: seg)),
+      bar,
+      Expanded(
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: ListView(padding: phone ? const EdgeInsets.fromLTRB(12, 14, 12, 30) : const EdgeInsets.fromLTRB(24, 16, 24, 24), children: [body]),
+        ),
+      ),
+    ]);
   }
 
-  Widget _monthView(BuildContext context, double width, bool narrow) {
+  Widget _monthView(BuildContext context) {
     final n = context.neo;
+    final vw = MediaQuery.sizeOf(context).width;
+    final narrow = vw <= 640;
     final evs = _events!.where((e) => _in(e.deptId)).toList();
     final plans = _plans.where((p) => _in(p.deptId)).toList();
     final today = dayOnly(DateTime.now());
     final offset = (DateTime(_month.year, _month.month, 1).weekday + 6) % 7;
-    final cellH = narrow ? 70.0 : 108.0;
     Widget cell(int i) {
       final day = DateTime(_month.year, _month.month, 1 - offset + i);
       final list = evs.where((e) => e.on(day)).toList();
@@ -287,17 +267,17 @@ class _CalendarPageState extends State<CalendarPage> {
         for (final p in due) _EvChip(p.title, p.late ? _planRed : _planGreen, plan: true, small: narrow, tip: 'Hạn: ${p.title}', onTap: () => _openPlan(p)),
       ];
       final out = day.month != _month.month, isToday = day == today, sel = _sel == day, wkend = i % 7 >= 5;
-      final bg = wkend ? Color.lerp(n.card, n.card2, .5)! : n.card;
       return Expanded(
         child: Material(
-          color: bg,
+          color: wkend ? mix(n.card2, .5, n.card) : n.card,
           child: InkWell(
             onTap: () => setState(() => _sel = day),
             hoverColor: n.acc.withValues(alpha: .06),
+            splashFactory: NoSplash.splashFactory,
             child: Container(
-              constraints: BoxConstraints(minHeight: cellH),
-              decoration: sel ? BoxDecoration(border: Border.all(color: n.acc, width: 2)) : null,
-              padding: EdgeInsets.all(narrow ? 3 : 6),
+              constraints: BoxConstraints(minHeight: narrow ? 70 : 108),
+              foregroundDecoration: sel ? BoxDecoration(border: Border.all(color: n.acc, width: 2)) : null,
+              padding: const EdgeInsets.all(6),
               child: Opacity(
                 opacity: out ? .4 : 1,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -308,11 +288,11 @@ class _CalendarPageState extends State<CalendarPage> {
                       height: 26,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(color: isToday ? n.acc : null, shape: BoxShape.circle),
-                      child: Text('${day.day}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: isToday ? Colors.white : null)),
+                      child: Text('${day.day}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: isToday ? Colors.white : n.tx)),
                     ),
                   ),
                   ...items.take(3),
-                  if (items.length > 3) Text('+${items.length - 3} nữa', maxLines: 1, overflow: TextOverflow.clip, style: TextStyle(fontSize: narrow ? 10 : 11, color: n.mut, fontWeight: FontWeight.w600)),
+                  if (items.length > 3) Padding(padding: const EdgeInsets.only(left: 6, top: 3), child: Text('+${items.length - 3} nữa', maxLines: 1, style: TextStyle(fontSize: 11, color: n.faint))),
                 ]),
               ),
             ),
@@ -326,15 +306,16 @@ class _CalendarPageState extends State<CalendarPage> {
       clipBehavior: Clip.antiAlias,
       child: Column(children: [
         Row(children: [
-          for (var i = 0; i < 7; i++)
+          for (var i = 0; i < 7; i++) ...[
+            if (i > 0) const SizedBox(width: 1),
             Expanded(
               child: Container(
-                color: n.side,
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                margin: EdgeInsets.only(right: i < 6 ? 1 : 0),
-                child: Text(_wd[i], textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: i >= 5 ? n.acct : n.mut)),
+                color: n.card,
+                padding: const EdgeInsets.all(8),
+                child: Text(_wd[i], textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: i >= 5 ? n.faint : n.mut)),
               ),
             ),
+          ],
         ]),
         for (var r = 0; r < 6; r++)
           Padding(
@@ -350,40 +331,38 @@ class _CalendarPageState extends State<CalendarPage> {
     final now = DateTime.now();
     final upcoming = evs.where((e) => !e.end.isBefore(now)).take(8).toList();
     final selList = _sel == null ? null : evs.where((e) => e.on(_sel!)).toList();
+    final h3 = TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: n.tx);
     final side = Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(color: n.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: n.line)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (selList != null) ...[
-          Text('${_wdLong[_sel!.weekday - 1]}, ${_p2(_sel!.day)}/${_p2(_sel!.month)}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+          Text('${_wdLong[_sel!.weekday - 1].toLowerCase()}, ${_p2(_sel!.day)}/${_p2(_sel!.month)}', style: h3),
           const SizedBox(height: 10),
           if (selList.isEmpty) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('Không có lịch.', style: TextStyle(color: n.mut))),
-          for (final e in selList) _EvCard(s, e, onTap: () => _openEvent(e)),
-          if (_canCreate) OutlinedButton.icon(onPressed: () => _openEvent(null, day: _sel), icon: const Icon(Icons.add), label: const Text('Thêm lịch ngày này')),
-          Divider(height: 28, color: n.line),
+          for (final e in selList) EvCard(s, e, onTap: () => _openEvent(e)),
+          if (_canCreate) Btn('Thêm lịch ngày này', icon: 'plus', block: true, onTap: () => _openEvent(null, day: _sel)),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Divider(height: 1, color: n.line)),
         ],
-        const Text('Sắp diễn ra', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+        Text('Sắp diễn ra', style: h3),
         const SizedBox(height: 10),
         if (upcoming.isEmpty) Text('Chưa có lịch sắp tới.', style: TextStyle(color: n.mut)),
-        for (final e in upcoming) _EvCard(s, e, onTap: () => _openEvent(e)),
-        const SizedBox(height: 12),
-        Wrap(spacing: 12, runSpacing: 6, children: [
+        for (final e in upcoming) EvCard(s, e, onTap: () => _openEvent(e)),
+        const SizedBox(height: 14),
+        Wrap(spacing: 12, runSpacing: 8, children: [
           for (final k in eventKinds.values) _Legend(k.$1, k.$2),
           const _Legend('Hạn kế hoạch', _planGreen),
         ]),
       ]),
     );
-    final pad = EdgeInsets.symmetric(horizontal: narrow ? 8 : 20);
-    if (width >= 1100) {
-      return Padding(
-        padding: pad,
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: grid), const SizedBox(width: 18), SizedBox(width: 300, child: side)]),
-      );
+    if (vw > 1250) {
+      return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: grid), const SizedBox(width: 18), SizedBox(width: 300, child: side)]);
     }
-    return Padding(padding: pad, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [grid, const SizedBox(height: 18), side]));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [grid, const SizedBox(height: 18), side]);
   }
 }
 
+/// .chip-ev: sự kiện trong ô ngày.
 class _EvChip extends StatelessWidget {
   const _EvChip(this.title, this.color, {required this.onTap, required this.tip, this.time, this.plan = false, this.small = false});
   final String title, tip;
@@ -404,18 +383,28 @@ class _EvChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(6),
           child: InkWell(
             borderRadius: BorderRadius.circular(6),
+            hoverColor: color.withValues(alpha: .12),
             onTap: onTap,
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: small ? 3 : 6, vertical: 2),
-              child: Row(children: [
-                if (plan)
-                  Icon(Icons.flag_outlined, size: 11, color: color)
-                else
-                  Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-                SizedBox(width: small ? 2 : 4),
-                if (time != null && !small) ...[Text(time!, style: TextStyle(fontSize: fs, color: n.mut)), const SizedBox(width: 4)],
-                Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false, style: TextStyle(fontSize: fs, fontWeight: FontWeight.w600, color: plan ? color : n.tx))),
-              ]),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              // một dòng, phần thừa bị cắt (.chip-ev overflow:hidden) — ô ngày trên điện thoại rất hẹp
+              child: Text.rich(
+                TextSpan(children: [
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.middle,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: plan ? NeoIcon('flag', size: 11, color: color) : Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+                    ),
+                  ),
+                  if (time != null) TextSpan(text: '$time ', style: TextStyle(color: n.mut, fontWeight: FontWeight.w500)),
+                  TextSpan(text: title),
+                ]),
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: fs, fontWeight: FontWeight.w600, color: plan ? color : n.tx),
+              ),
             ),
           ),
         ),
@@ -424,50 +413,65 @@ class _EvChip extends StatelessWidget {
   }
 }
 
-class _EvCard extends StatelessWidget {
-  const _EvCard(this.s, this.e, {required this.onTap});
+/// .evc: thẻ sự kiện (ngày + tên + loại · giờ · phạm vi).
+class EvCard extends StatefulWidget {
+  const EvCard(this.s, this.e, {super.key, required this.onTap});
   final Store s;
   final CalEvent e;
   final VoidCallback onTap;
   @override
+  State<EvCard> createState() => _EvCardState();
+}
+
+class _EvCardState extends State<EvCard> {
+  bool _hover = false;
+  @override
   Widget build(BuildContext context) {
     final n = context.neo;
+    final e = widget.e;
     final k = e.color;
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
-      child: Material(
-        color: n.card2,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          child: Container(
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border(left: BorderSide(color: k, width: 3))),
-            padding: const EdgeInsets.all(8),
-            child: Row(children: [
-              Container(
-                width: 40,
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                decoration: BoxDecoration(color: Color.lerp(n.card, k, .16), borderRadius: BorderRadius.circular(8)),
-                child: Column(children: [
-                  Text('${e.start.day}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: k, height: 1.1)),
-                  Text('Th${e.start.month}', style: TextStyle(fontSize: 10, color: n.mut, fontWeight: FontWeight.w700)),
-                ]),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                  Text('${eventKinds[e.kind]!.$1} · ${e.time} · ${deptName(s, e.deptId)}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: n.mut)),
-                  if (e.location.isNotEmpty)
-                    Row(children: [
-                      Icon(Icons.place_outlined, size: 12, color: n.mut),
-                      const SizedBox(width: 3),
-                      Expanded(child: Text(e.location, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: n.mut))),
-                    ]),
-                ]),
-              ),
-            ]),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            transform: Matrix4.translationValues(_hover ? 2 : 0, 0, 0),
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(10)),
+            foregroundDecoration: BoxDecoration(border: Border(left: BorderSide(color: k, width: 3))),
+            padding: const EdgeInsets.fromLTRB(11, 8, 8, 8),
+            child: IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Container(
+                  width: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: mix(k, .16, n.card), borderRadius: BorderRadius.circular(8)),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text('${e.start.day}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: k, height: 1.1)),
+                    Text('Th${e.start.month}', style: TextStyle(fontSize: 10, color: n.mut, fontWeight: FontWeight.w700)),
+                  ]),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Text(e.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: n.tx)),
+                    const SizedBox(height: 1),
+                    Text('${eventKinds[e.kind]!.$1} · ${e.time} · ${deptName(widget.s, e.deptId)}', style: TextStyle(fontSize: 12, color: n.mut)),
+                    if (e.location.isNotEmpty)
+                      Row(children: [
+                        NeoIcon('pin', size: 12, color: n.mut),
+                        const SizedBox(width: 3),
+                        Expanded(child: Text(e.location, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: n.mut))),
+                      ]),
+                  ]),
+                ),
+              ]),
+            ),
           ),
         ),
       ),
@@ -481,22 +485,10 @@ class _Legend extends StatelessWidget {
   final Color color;
   @override
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(width: 9, height: 9, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
-        const SizedBox(width: 5),
-        Text(label, style: TextStyle(fontSize: 12, color: context.neo.mut)),
-      ]);
-}
-
-class _Tag extends StatelessWidget {
-  const _Tag(this.text, this.color);
-  final String text;
-  final Color color;
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-        decoration: BoxDecoration(color: color.withValues(alpha: .14), borderRadius: BorderRadius.circular(7)),
-        child: Text(text, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700)),
-      );
+    Container(width: 9, height: 9, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
+    const SizedBox(width: 5),
+    Text(label, style: TextStyle(fontSize: 12, color: context.neo.mut)),
+  ]);
 }
 
 class _Bar extends StatelessWidget {
@@ -505,49 +497,40 @@ class _Bar extends StatelessWidget {
   final Color color;
   @override
   Widget build(BuildContext context) => ClipRRect(
-        borderRadius: BorderRadius.circular(3),
-        child: LinearProgressIndicator(value: value / 100, minHeight: 6, color: color, backgroundColor: context.neo.card2),
-      );
+    borderRadius: BorderRadius.circular(3),
+    child: LinearProgressIndicator(value: value / 100, minHeight: 6, color: color, backgroundColor: context.neo.card2),
+  );
 }
 
-/// Trang Kế hoạch: thống kê, nhóm theo phòng ban, thanh tiến độ và dòng thời gian (2 tuần trước → 11 tuần sau).
+/// Trang Kế hoạch (drawPlans): thống kê, nhóm theo phòng ban, thanh tiến độ và dòng thời gian (2 tuần trước → 11 tuần sau).
 class _PlansView extends StatelessWidget {
-  const _PlansView(this.s, this.plans, {required this.canCreate, required this.width, required this.onOpen});
+  const _PlansView(this.s, this.plans, {required this.canCreate, required this.onOpen});
   final Store s;
   final List<CalPlan> plans;
   final bool canCreate;
-  final double width;
   final void Function(CalPlan) onOpen;
 
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    final narrow = width < 640, wide = width >= 900;
+    final wide = MediaQuery.sizeOf(context).width > 900;
     final now = DateTime.now(), today = dayOnly(now);
     final late = plans.where((p) => p.late).length, doing = plans.where((p) => p.status == 'doing').length;
     final soon = plans.where((p) => p.status != 'done' && !p.late && daysLeft(p.due) <= 7).length, done = plans.where((p) => p.status == 'done').length;
     final w0 = today.subtract(const Duration(days: 14)), w1 = today.add(const Duration(days: 76));
     double pct(DateTime t) => (t.difference(w0).inMilliseconds / w1.difference(w0).inMilliseconds).clamp(0.0, 1.0);
     final groups = plans.map((p) => p.deptId).toSet().toList()..sort((a, b) => a == null ? -1 : (b == null ? 1 : a.compareTo(b)));
-    final stats = [(doing, 'Đang làm', n.acc), (soon, 'Đến hạn trong 7 ngày', _warn(context)), (late, 'Quá hạn', n.bad), (done, 'Hoàn thành', n.good)];
+    final stats = [(doing, 'Đang làm', n.acc), (soon, 'Đến hạn trong 7 ngày', n.warn), (late, 'Quá hạn', n.bad), (done, 'Hoàn thành', n.good)];
     Widget stat((int, String, Color) x) => Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(color: n.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: n.line)),
-          child: IntrinsicHeight(
-            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Container(width: 4, color: x.$3),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('${x.$1}', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: x.$3)),
-                    Text(x.$2, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: n.mut)),
-                  ]),
-                ),
-              ),
-            ]),
-          ),
-        );
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: n.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: n.line)),
+      foregroundDecoration: BoxDecoration(border: Border(left: BorderSide(color: x.$3, width: 4))),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${x.$1}', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: x.$3, height: 1.25)),
+        Text(x.$2, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: n.mut)),
+      ]),
+    );
     final cols = wide ? 4 : 2;
     final statGrid = Column(children: [
       for (var r = 0; r < 4 / cols; r++)
@@ -560,142 +543,149 @@ class _PlansView extends StatelessWidget {
     ]);
 
     Widget scale() => SizedBox(
-          height: 16,
-          child: LayoutBuilder(builder: (context, c) {
-            final x0 = pct(now);
-            final ticks = <Widget>[];
-            for (var k = 0; k < 4; k++) {
-              final t = DateTime(today.year, today.month + k, 1);
-              final x = pct(t);
-              if (x <= 0 || x >= .97 || (x - x0).abs() < .09) continue;
-              ticks.add(Positioned(left: c.maxWidth * x - 2, child: Text('Th${t.month}', style: TextStyle(fontSize: 11, color: n.faint))));
-            }
-            return Stack(clipBehavior: Clip.none, children: [
-              ...ticks,
-              Positioned(left: (c.maxWidth * x0 - 30).clamp(0, c.maxWidth - 60), width: 60, child: Text('Hôm nay', maxLines: 1, softWrap: false, textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: n.acct, fontWeight: FontWeight.w700))),
-            ]);
-          }),
-        );
+      height: 16,
+      child: LayoutBuilder(builder: (context, c) {
+        final x0 = pct(now);
+        final ticks = <Widget>[];
+        for (var k = 0; k < 4; k++) {
+          final t = DateTime(today.year, today.month + k, 1);
+          final x = pct(t);
+          if (x <= 0 || x >= .97 || (x - x0).abs() < .09) continue;
+          ticks.add(Positioned(left: c.maxWidth * x - 2, child: Text('Th${t.month}', style: TextStyle(fontSize: 11, color: n.faint))));
+        }
+        return Stack(clipBehavior: Clip.none, children: [
+          ...ticks,
+          Positioned(left: (c.maxWidth * x0 - 30).clamp(0, c.maxWidth - 60), width: 60, child: Text('Hôm nay', maxLines: 1, softWrap: false, textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: n.acct, fontWeight: FontWeight.w700))),
+        ]);
+      }),
+    );
 
     Widget timeline(CalPlan p, Color c) => SizedBox(
-          height: 22,
-          child: LayoutBuilder(builder: (context, b) {
-            final l = pct(p.start), w = (pct(p.due) - l).clamp(.015, 1.0);
-            return Stack(children: [
-              Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(color: n.card2.withValues(alpha: .5), borderRadius: BorderRadius.circular(6)))),
-              Positioned(
-                left: b.maxWidth * l,
-                top: 5,
-                width: (b.maxWidth * w).clamp(0, b.maxWidth * (1 - l)),
-                height: 12,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: ColoredBox(
-                    color: c.withValues(alpha: .3),
-                    child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: p.progress / 100, child: ColoredBox(color: c)),
-                  ),
-                ),
+      height: 22,
+      child: LayoutBuilder(builder: (context, b) {
+        final l = pct(p.start), w = (pct(p.due) - l).clamp(.015, 1.0);
+        return Stack(children: [
+          // nền kẻ 8 cột (repeating-linear-gradient của web)
+          for (var k = 0; k < 8; k++) Positioned(left: b.maxWidth * k / 8, top: 0, bottom: 0, width: 1, child: ColoredBox(color: n.card2)),
+          Positioned(
+            left: b.maxWidth * l,
+            top: 5,
+            width: (b.maxWidth * w).clamp(0, b.maxWidth * (1 - l)),
+            height: 12,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: ColoredBox(
+                color: c.withValues(alpha: .3),
+                child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: p.progress / 100, child: ColoredBox(color: c)),
               ),
-              Positioned(left: b.maxWidth * pct(now) - 1, top: 0, bottom: 0, width: 2, child: ColoredBox(color: n.acc)),
-            ]);
-          }),
-        );
+            ),
+          ),
+          Positioned(left: b.maxWidth * pct(now) - 1, top: 0, bottom: 0, width: 2, child: DecoratedBox(decoration: BoxDecoration(color: n.acc, borderRadius: BorderRadius.circular(1)))),
+        ]);
+      }),
+    );
 
     Widget row(CalPlan p) {
       final owner = p.ownerId == null ? null : s.userById(p.ownerId!);
       final sc = _statusColor(context, p.status);
       final c = p.late ? n.bad : sc;
       final left = daysLeft(p.due);
+      final small = TextStyle(fontSize: 12, color: n.mut);
       final main = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.late ? n.bad : null)),
+        Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.late ? n.bad : n.tx)),
         const SizedBox(height: 5),
         Wrap(spacing: 4, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          _Tag(planStatus[p.status]!, sc),
-          if (owner != null) ...[const SizedBox(width: 2), Avatar(s, owner, size: 18), Text(owner.name, style: TextStyle(fontSize: 12, color: n.mut))],
-          Text('· hạn ${fmtDate(p.due)}', style: TextStyle(fontSize: 12, color: n.mut)),
-          if (p.late)
-            Text('· quá hạn ${-left} ngày', style: TextStyle(fontSize: 12, color: n.bad, fontWeight: FontWeight.w700))
-          else if (p.status != 'done')
-            Text('· còn $left ngày', style: TextStyle(fontSize: 12, color: n.mut)),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+            decoration: BoxDecoration(color: sc.withValues(alpha: .14), borderRadius: BorderRadius.circular(7)),
+            child: Text(planStatus[p.status]!, style: TextStyle(color: sc, fontSize: 12, fontWeight: FontWeight.w700)),
+          ),
+          if (owner != null) ...[Avatar(s, owner, size: 18), Text(owner.name, style: small)],
+          Text('· hạn ${fmtDate(p.due)}', style: small),
+          if (p.late) Text('· quá hạn ${-left} ngày', style: small.copyWith(color: n.bad, fontWeight: FontWeight.w700)) else if (p.status != 'done') Text('· còn $left ngày', style: small),
         ]),
         const SizedBox(height: 5),
         _Bar(p.progress, c),
       ]);
       return InkWell(
         onTap: () => onOpen(p),
+        hoverColor: n.card2,
         child: Container(
           decoration: BoxDecoration(border: Border(top: BorderSide(color: n.line))),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           child: LayoutBuilder(builder: (context, b) => Row(children: [
-                Expanded(child: main),
-                const SizedBox(width: 12),
-                SizedBox(width: wide ? 48 : 44, child: Text('${p.progress}%', textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()]))),
-                if (wide) ...[const SizedBox(width: 12), SizedBox(width: b.maxWidth * .38, child: timeline(p, c))],
-              ])),
+            Expanded(child: main),
+            const SizedBox(width: 12),
+            SizedBox(width: wide ? 48 : 44, child: Text('${p.progress}%', textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.w800, color: n.tx, fontFeatures: const [FontFeature.tabularFigures()]))),
+            if (wide) ...[const SizedBox(width: 12), SizedBox(width: (b.maxWidth - 24) * .38, child: timeline(p, c))],
+          ])),
         ),
       );
     }
 
-    Widget groupHead(int? g) {
-      if (g == null) return Icon(Icons.apartment, size: 20, color: n.mut);
-      final d = s.departments.where((x) => x['id'] == g).firstOrNull ?? {};
-      final name = (d['name'] as String? ?? '?').trim();
-      final hex = d['color'] as String?;
-      final col = hex != null && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex) ? Color(int.parse('FF${hex.substring(1)}', radix: 16)) : _deptColors[g % _deptColors.length];
-      return Container(
-        width: 22,
-        height: 22,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(color: col, borderRadius: BorderRadius.circular(6)),
-        child: Text(name.isEmpty ? '?' : name[0].toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
-      );
-    }
-
-    final pad = EdgeInsets.symmetric(horizontal: narrow ? 8 : 20);
-    return Padding(
-      padding: pad,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        statGrid,
-        const SizedBox(height: 16),
-        if (plans.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 16),
-            child: Column(children: [
-              Icon(Icons.event_available_outlined, size: 72, color: n.acc.withValues(alpha: .6)),
-              const SizedBox(height: 12),
-              const Text('Chưa có kế hoạch nào', style: TextStyle(fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
-              Text(
-                canCreate ? 'Bấm "Thêm kế hoạch" để giao việc có hạn hoàn thành cho phòng ban.' : 'Trưởng phòng, phó phòng hoặc trưởng nhóm sẽ tạo kế hoạch cho phòng.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: n.mut),
-              ),
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      statGrid,
+      const SizedBox(height: 16),
+      if (plans.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 10),
+          child: Column(children: [
+            _IllCalendar(),
+            const SizedBox(height: 6),
+            Text('Chưa có kế hoạch nào', style: TextStyle(fontWeight: FontWeight.w700, color: n.tx)),
+            const SizedBox(height: 6),
+            Text(
+              canCreate ? 'Bấm "Thêm kế hoạch" để giao việc có hạn hoàn thành cho phòng ban.' : 'Trưởng phòng, phó phòng hoặc trưởng nhóm sẽ tạo kế hoạch cho phòng.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: n.mut),
+            ),
+          ]),
+        ),
+      for (final g in groups)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: WPanel(
+            titleGap: 4,
+            titleWidget: Row(children: [
+              if (g == null) NeoIcon('building', size: 18, color: n.tx) else Dav(s, s.departments.where((x) => x['id'] == g).firstOrNull ?? const {'id': 0}, size: 22),
+              const SizedBox(width: 8),
+              Expanded(child: Text(deptName(s, g), overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: n.tx))),
             ]),
-          ),
-        for (final g in groups)
-          Container(
-            margin: const EdgeInsets.only(bottom: 14),
-            padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
-            decoration: BoxDecoration(color: n.card, borderRadius: BorderRadius.circular(14), border: Border.all(color: n.line)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Row(children: [groupHead(g), const SizedBox(width: 8), Expanded(child: Text(deptName(s, g), overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)))]),
-              ),
+            children: [
               if (wide)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
-                  child: LayoutBuilder(builder: (context, b) => Row(children: [const Spacer(), SizedBox(width: b.maxWidth * .38, child: scale())])),
+                  padding: const EdgeInsets.only(top: 4, bottom: 2),
+                  child: LayoutBuilder(builder: (context, b) => Row(children: [const Spacer(), SizedBox(width: (b.maxWidth - 24) * .38, child: scale())])),
                 ),
               for (final p in plans.where((p) => p.deptId == g)) row(p),
-            ]),
+            ],
           ),
-      ]),
+        ),
+    ]);
+  }
+}
+
+/// illCalendar() của web: hình lịch nhỏ cho trạng thái trống.
+class _IllCalendar extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final n = context.neo;
+    String h(Color c) => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+    final cells = StringBuffer();
+    for (var r = 0; r < 4; r++) {
+      for (var c = 0; c < 5; c++) {
+        cells.write('<rect x="${32 + c * 20}" y="${54 + r * 13}" width="14" height="9" rx="3"/>');
+      }
+    }
+    return SvgPicture.string(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120" viewBox="0 0 160 120"><rect x="22" y="22" width="116" height="86" rx="12" fill="${h(mix(n.acc, .14, n.card))}" stroke="${h(n.line)}"/><rect x="22" y="22" width="116" height="24" rx="12" fill="${h(n.acc)}"/><rect x="22" y="36" width="116" height="10" fill="${h(n.acc)}"/><g fill="${h(n.card2)}">$cells</g><rect x="72" y="67" width="14" height="9" rx="3" fill="#F5C400"/><circle cx="128" cy="98" r="16" fill="${h(n.good)}"/><path d="m120 98 6 6 10-11" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="48" y="14" width="6" height="16" rx="3" fill="${h(n.mut)}"/><rect x="106" y="14" width="6" height="16" rx="3" fill="${h(n.mut)}"/></svg>',
+      width: 160,
+      height: 120,
     );
   }
 }
 
-/// Xem lịch (người không có quyền sửa).
+/// Xem lịch (người không có quyền sửa): .ev-view.
 class _EventView extends StatelessWidget {
   const _EventView(this.s, this.e);
   final Store s;
@@ -703,35 +693,18 @@ class _EventView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    Widget line(IconData i, String t) => Padding(
-          padding: const EdgeInsets.only(top: 10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Icon(i, size: 16, color: n.mut), const SizedBox(width: 8), Expanded(child: SelectableText(t))]),
-        );
-    return AlertDialog(
-      title: Row(children: [
-        Expanded(child: Text(e.title)),
-        IconButton(tooltip: 'Đóng', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
-      ]),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _Tag(eventKinds[e.kind]!.$1, e.color),
-            line(Icons.schedule, '${_wdLong[e.start.weekday - 1]}, ${fmtDate(e.start)} · ${e.time}'),
-            if (e.location.isNotEmpty) line(Icons.place_outlined, e.location),
-            line(Icons.groups_outlined, deptName(s, e.deptId)),
-            if (e.description.isNotEmpty)
-              Container(
-                margin: const EdgeInsets.only(top: 12),
-                padding: const EdgeInsets.all(12),
-                width: double.infinity,
-                decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(10), border: Border(left: BorderSide(color: e.color, width: 3))),
-                child: SelectableText(e.description, style: const TextStyle(height: 1.45)),
-              ),
-          ]),
-        ),
-      ),
+    Widget line(String i, String t) => Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(children: [NeoIcon(i, size: 16, color: n.tx), const SizedBox(width: 8), Expanded(child: SelectableText(t, style: TextStyle(color: n.tx)))]),
     );
+    return ModalBody(title: e.title, children: [
+      const SizedBox(height: 16),
+      Align(alignment: Alignment.centerLeft, child: WTag(eventKinds[e.kind]!.$1, e.color)),
+      line('clock', '${_wdLong[e.start.weekday - 1].toLowerCase()}, ${fmtDate(e.start)} · ${e.time}'),
+      if (e.location.isNotEmpty) line('pin', e.location),
+      line('users', deptName(s, e.deptId)),
+      if (e.description.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: SelectableText(e.description, style: TextStyle(color: n.mut, height: 1.5))),
+    ]);
   }
 }
 
@@ -747,15 +720,20 @@ class _DeleteButton extends StatefulWidget {
 class _DeleteButtonState extends State<_DeleteButton> {
   bool _armed = false;
   @override
-  Widget build(BuildContext context) => TextButton.icon(
-        style: TextButton.styleFrom(foregroundColor: context.neo.bad),
-        onPressed: !widget.enabled ? null : () => _armed ? widget.onConfirm() : setState(() => _armed = true),
-        icon: const Icon(Icons.delete_outline, size: 18),
-        label: Text(_armed ? 'Bấm lần nữa để xoá' : 'Xoá'),
-      );
+  Widget build(BuildContext context) => Btn(
+    _armed ? 'Bấm lần nữa để xoá' : 'Xoá',
+    icon: 'trash',
+    kind: BtnKind.danger,
+    onTap: !widget.enabled ? null : () => _armed ? widget.onConfirm() : setState(() => _armed = true),
+  );
 }
 
-DropdownMenuItem<int?> _scopeItem(Store s, int? id) => DropdownMenuItem<int?>(value: id, child: Text(deptName(s, id), overflow: TextOverflow.ellipsis));
+/// Hai ô trên một hàng (.row của web: xuống dòng khi hẹp).
+Widget _pair(Widget a, Widget b) => LayoutBuilder(
+  builder: (context, c) => c.maxWidth >= 380
+      ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: a), const SizedBox(width: 12), Expanded(child: b)])
+      : Column(children: [a, b]),
+);
 
 /// Thêm / sửa lịch. Đóng lại trả về câu báo để hiện.
 class EventForm extends StatefulWidget {
@@ -796,7 +774,7 @@ class _EventFormState extends State<EventForm> {
     return DateTime(d.year, d.month, d.day, t?.hour ?? cur.hour, t?.minute ?? cur.minute);
   }
 
-  String _show(DateTime t) => _allDay ? fmtDate(t) : '${fmtDate(t)} ${hhmm(t)}';
+  String _show(DateTime t) => '${fmtDate(t)} ${hhmm(t)}';
 
   Future<void> _save() async {
     setState(() {
@@ -843,61 +821,32 @@ class _EventFormState extends State<EventForm> {
   Widget build(BuildContext context) {
     final n = context.neo;
     final scopes = _scopes.contains(_dept) ? _scopes : [_dept, ..._scopes]; // người tạo không còn quyền phạm vi cũ vẫn thấy giá trị hiện tại
-    Widget timeBtn(String label, DateTime v, void Function(DateTime) set) => OutlinedButton(
-          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48), alignment: Alignment.centerLeft, padding: const EdgeInsets.symmetric(horizontal: 12)),
-          onPressed: () async {
-            final t = await _pick(v);
-            if (t != null) setState(() => set(t));
-          },
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text(label, style: TextStyle(fontSize: 11, color: n.mut)),
-            Text(_show(v), overflow: TextOverflow.ellipsis),
-          ]),
-        );
-    return LayoutBuilder(builder: (context, c) {
-      final two = c.maxWidth >= 480;
-      Widget pair(Widget a, Widget b) => two ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: a), const SizedBox(width: 12), Expanded(child: b)]) : Column(children: [a, const SizedBox(height: 12), b]);
-      return AlertDialog(
-        title: Text(e == null ? 'Thêm lịch' : 'Sửa lịch'),
-        content: SizedBox(
-          width: 560,
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              TextField(controller: _title, autofocus: e == null, maxLength: 120, decoration: const InputDecoration(labelText: 'Tên', hintText: 'Ví dụ: Họp giao ban tuần', counterText: '')),
-              const SizedBox(height: 12),
-              pair(
-                DropdownButtonFormField<String>(
-                  initialValue: _kind,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Loại'),
-                  items: [for (final k in eventKinds.entries) DropdownMenuItem(value: k.key, child: Row(children: [Container(width: 8, height: 8, decoration: BoxDecoration(color: k.value.$2, shape: BoxShape.circle)), const SizedBox(width: 8), Text(k.value.$1)]))],
-                  onChanged: (v) => setState(() => _kind = v ?? _kind),
-                ),
-                DropdownButtonFormField<int?>(
-                  initialValue: _dept,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Dành cho'),
-                  items: [for (final id in scopes) _scopeItem(s, id)],
-                  onChanged: (v) => setState(() => _dept = v),
-                ),
-              ),
-              SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Cả ngày', style: TextStyle(fontWeight: FontWeight.w700)), value: _allDay, onChanged: (v) => setState(() => _allDay = v)),
-              pair(timeBtn('Bắt đầu', _start, (t) => _start = t), timeBtn('Kết thúc', _end, (t) => _end = t)),
-              const SizedBox(height: 12),
-              TextField(controller: _loc, maxLength: 160, decoration: const InputDecoration(labelText: 'Địa điểm / link họp', hintText: 'Phòng họp tầng 3 hoặc phòng thoại sảnh-chung', counterText: '')),
-              const SizedBox(height: 12),
-              TextField(controller: _desc, minLines: 3, maxLines: 6, maxLength: 2000, decoration: const InputDecoration(labelText: 'Ghi chú', counterText: '')),
-              if (_err != null) ...[const SizedBox(height: 12), Text(_err!, style: TextStyle(color: n.bad))],
-            ]),
-          ),
-        ),
-        actions: [
+    Widget time(String label, DateTime v, void Function(DateTime) set) => Field(
+      label,
+      PickBox(_show(v), () async {
+        final t = await _pick(v);
+        if (t != null) setState(() => set(t));
+      }),
+    );
+    return ModalBody(title: e == null ? 'Thêm lịch' : 'Sửa lịch', children: [
+      Field('Tên', TextField(controller: _title, autofocus: e == null, maxLength: 120, style: fieldText, decoration: flInput(context, hint: 'Ví dụ: Họp giao ban tuần', big: true).copyWith(counterText: ''))),
+      _pair(
+        Field('Loại', WSelect<String>(_kind, [for (final k in eventKinds.entries) (k.key, k.value.$1)], (v) => setState(() => _kind = v), width: double.infinity)),
+        Field('Dành cho', WSelect<int?>(_dept, [for (final id in scopes) (id, deptName(s, id))], (v) => setState(() => _dept = v), width: double.infinity)),
+      ),
+      SwRow('Cả ngày', _allDay, (v) => setState(() => _allDay = v), border: false),
+      _pair(time('Bắt đầu', _start, (t) => _start = t), time('Kết thúc', _end, (t) => _end = t)),
+      Field('Địa điểm / link họp', TextField(controller: _loc, maxLength: 160, style: fieldText, decoration: flInput(context, hint: 'Phòng họp tầng 3 hoặc phòng thoại sảnh-chung', big: true).copyWith(counterText: ''))),
+      Field('Ghi chú', TextField(controller: _desc, minLines: 3, maxLines: 6, maxLength: 2000, style: fieldText, decoration: flInput(context, big: true).copyWith(counterText: ''))),
+      if (_err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_err!, style: TextStyle(color: n.bad, fontSize: 14, fontWeight: FontWeight.w600))),
+      Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: Wrap(spacing: 12, runSpacing: 12, children: [
+          Btn.primary(e == null ? 'Thêm vào lịch' : 'Lưu thay đổi', onTap: _busy ? null : _save),
           if (e != null) _DeleteButton(_delete, enabled: !_busy),
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Thôi')),
-          FilledButton(onPressed: _busy ? null : _save, child: Text(e == null ? 'Thêm vào lịch' : 'Lưu thay đổi')),
-        ],
-      );
-    });
+        ]),
+      ),
+    ]);
   }
 }
 
@@ -975,90 +924,60 @@ class _PlanFormState extends State<PlanForm> {
     final scopes = _scopes.contains(_dept) ? _scopes : [_dept, ..._scopes];
     final people = _people(_dept);
     final owner = people.any((u) => u.id == _owner) ? _owner : null;
-    Widget dateBtn(String label, DateTime v, void Function(DateTime) set) => OutlinedButton(
-          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48), alignment: Alignment.centerLeft, padding: const EdgeInsets.symmetric(horizontal: 12)),
-          onPressed: () async {
-            final d = await showDatePicker(context: context, initialDate: v, firstDate: DateTime(2000), lastDate: DateTime(2099));
-            if (d != null) setState(() => set(d));
-          },
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [Text(label, style: TextStyle(fontSize: 11, color: n.mut)), Text(fmtDate(v))]),
-        );
-    return LayoutBuilder(builder: (context, c) {
-      final two = c.maxWidth >= 480;
-      Widget pair(Widget a, Widget b) => two ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: a), const SizedBox(width: 12), Expanded(child: b)]) : Column(children: [a, const SizedBox(height: 12), b]);
-      final ownerUser = p?.ownerId == null ? null : s.userById(p!.ownerId!);
-      return AlertDialog(
-        title: Text(p == null ? 'Thêm kế hoạch' : p!.title),
-        content: SizedBox(
-          width: 560,
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              if (_limited) ...[
-                Text('${deptName(s, p!.deptId)} · hạn ${fmtDate(p!.due)}${ownerUser != null ? ' · phụ trách: ${ownerUser.name}' : ''}', style: TextStyle(color: n.mut)),
-                if (p!.description.isNotEmpty)
-                  Container(
-                    margin: const EdgeInsets.only(top: 10),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(10)),
-                    child: SelectableText(p!.description, style: const TextStyle(height: 1.45)),
-                  ),
-                const SizedBox(height: 12),
-              ] else ...[
-                TextField(controller: _title, autofocus: p == null, maxLength: 120, decoration: const InputDecoration(labelText: 'Tên kế hoạch', hintText: 'Ví dụ: Ra mắt sản phẩm quý I', counterText: '')),
-                const SizedBox(height: 12),
-                pair(
-                  DropdownButtonFormField<int?>(
-                    initialValue: _dept,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Phòng ban'),
-                    items: [for (final id in scopes) _scopeItem(s, id)],
-                    onChanged: (v) => setState(() {
-                      _dept = v;
-                      if (!_people(v).any((u) => u.id == _owner)) _owner = null;
-                    }),
-                  ),
-                  DropdownButtonFormField<int?>(
-                    key: ValueKey('owner-$_dept'),
-                    initialValue: owner,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Người phụ trách'),
-                    items: [
-                      const DropdownMenuItem<int?>(value: null, child: Text('Chưa giao')),
-                      for (final u in people) DropdownMenuItem<int?>(value: u.id, child: Text('${u.name} · ${_pos[u.position] ?? ''}', overflow: TextOverflow.ellipsis)),
-                    ],
-                    onChanged: (v) => setState(() => _owner = v),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                pair(dateBtn('Bắt đầu', _start, (d) => _start = d), dateBtn('Hạn hoàn thành', _due, (d) => _due = d)),
-                const SizedBox(height: 12),
-                TextField(controller: _desc, minLines: 3, maxLines: 6, maxLength: 2000, decoration: const InputDecoration(labelText: 'Mô tả', counterText: '')),
-                const SizedBox(height: 12),
-              ],
-              pair(
-                DropdownButtonFormField<String>(
-                  initialValue: _status,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Trạng thái'),
-                  items: [for (final k in planStatus.entries) DropdownMenuItem(value: k.key, child: Text(k.value))],
-                  onChanged: _readOnly ? null : (v) => setState(() => _status = v ?? _status),
-                ),
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text.rich(TextSpan(children: [const TextSpan(text: 'Tiến độ: '), TextSpan(text: '${_progress.round()}%', style: const TextStyle(fontWeight: FontWeight.w800))]), style: TextStyle(color: n.mut, fontSize: 13)),
-                  Slider(value: _progress, max: 100, divisions: 20, onChanged: _readOnly ? null : (v) => setState(() => _progress = v)),
-                ]),
-              ),
-              if (_readOnly) Text('Chỉ người phụ trách, người tạo hoặc trưởng phòng cập nhật được kế hoạch này.', style: TextStyle(color: n.faint, fontSize: 13)),
-              if (_err != null) ...[const SizedBox(height: 12), Text(_err!, style: TextStyle(color: n.bad))],
-            ]),
+    Widget date(String label, DateTime v, void Function(DateTime) set) => Field(
+      label,
+      PickBox(fmtDate(v), () async {
+        final d = await showDatePicker(context: context, initialDate: v, firstDate: DateTime(2000), lastDate: DateTime(2099));
+        if (d != null) setState(() => set(d));
+      }),
+    );
+    final ownerUser = p?.ownerId == null ? null : s.userById(p!.ownerId!);
+    return ModalBody(title: p == null ? 'Thêm kế hoạch' : p!.title, children: [
+      if (_limited) ...[
+        Padding(padding: const EdgeInsets.only(top: 8), child: Text('${deptName(s, p!.deptId)} · hạn ${fmtDate(p!.due)}${ownerUser != null ? ' · phụ trách: ${ownerUser.name}' : ''}', style: TextStyle(color: n.mut))),
+        if (p!.description.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: SelectableText(p!.description, style: TextStyle(color: n.mut, height: 1.5))),
+      ] else ...[
+        Field('Tên kế hoạch', TextField(controller: _title, autofocus: p == null, maxLength: 120, style: fieldText, decoration: flInput(context, hint: 'Ví dụ: Ra mắt sản phẩm quý I', big: true).copyWith(counterText: ''))),
+        _pair(
+          Field(
+            'Phòng ban',
+            WSelect<int?>(_dept, [for (final id in scopes) (id, deptName(s, id))], (v) => setState(() {
+              _dept = v;
+              if (!_people(v).any((u) => u.id == _owner)) _owner = null;
+            }), width: double.infinity),
           ),
+          Field('Người phụ trách', WSelect<int?>(owner, [(null, 'Chưa giao'), for (final u in people) (u.id, '${u.name} · ${_pos[u.position] ?? ''}')], (v) => setState(() => _owner = v), width: double.infinity)),
         ),
-        actions: [
-          if (p != null && p!.canEdit) _DeleteButton(_delete, enabled: !_busy),
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(_readOnly ? 'Đóng' : 'Thôi')),
-          if (!_readOnly) FilledButton(onPressed: _busy ? null : _save, child: Text(p == null ? 'Tạo kế hoạch' : 'Lưu')),
-        ],
-      );
-    });
+        _pair(date('Bắt đầu', _start, (d) => _start = d), date('Hạn hoàn thành', _due, (d) => _due = d)),
+        Field('Mô tả', TextField(controller: _desc, minLines: 3, maxLines: 6, maxLength: 2000, style: fieldText, decoration: flInput(context, big: true).copyWith(counterText: ''))),
+      ],
+      _pair(
+        Field('Trạng thái', WSelect<String>(_status, [for (final k in planStatus.entries) (k.key, k.value)], _readOnly ? null : (v) => setState(() => _status = v), width: double.infinity)),
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text.rich(TextSpan(children: [const TextSpan(text: 'Tiến độ: '), TextSpan(text: '${_progress.round()}%', style: TextStyle(fontWeight: FontWeight.w800, color: n.tx))]), style: TextStyle(color: n.mut, fontSize: 13, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 7),
+            SizedBox(
+              height: 28,
+              child: SliderTheme(
+                data: SliderThemeData(trackHeight: 4, activeTrackColor: n.acc, inactiveTrackColor: n.card2, thumbColor: n.acc, overlayShape: SliderComponentShape.noOverlay),
+                child: Slider(value: _progress, max: 100, divisions: 20, onChanged: _readOnly ? null : (v) => setState(() => _progress = v)),
+              ),
+            ),
+          ]),
+        ),
+      ),
+      if (_readOnly) Padding(padding: const EdgeInsets.only(top: 12), child: Text('Chỉ người phụ trách, người tạo hoặc trưởng phòng cập nhật được kế hoạch này.', style: TextStyle(color: n.faint, fontSize: 13))),
+      if (_err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_err!, style: TextStyle(color: n.bad, fontSize: 14, fontWeight: FontWeight.w600))),
+      if (!_readOnly)
+        Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: Wrap(spacing: 12, runSpacing: 12, children: [
+            Btn.primary(p == null ? 'Tạo kế hoạch' : 'Lưu', onTap: _busy ? null : _save),
+            if (p != null && p!.canEdit) _DeleteButton(_delete, enabled: !_busy),
+          ]),
+        ),
+    ]);
   }
 }

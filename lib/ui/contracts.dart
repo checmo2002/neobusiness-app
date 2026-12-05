@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -6,20 +5,17 @@ import '../store.dart';
 import '../theme.dart';
 import 'cash.dart';
 import 'common.dart';
+import 'daily_kit.dart';
+import 'icons.dart';
+import 'jobs.dart' show HrChip, hrSeg;
 import 'requests.dart' show fmtDay, thousands, vnDay, vnd;
 
 /// Trạng thái hợp đồng: nhãn và kiểu màu (giống CTS của web).
 const contractStatus = {'draft': ('Đang thảo', ''), 'signed': ('Đã ký', 'good'), 'active': ('Đang thực hiện', 'warn'), 'done': ('Hoàn tất', 'good'), 'cancelled': ('Đã huỷ', 'bad')};
 const _liveStatus = ['signed', 'active', 'done'];
 
-Color _stColor(Neo n, String st) => switch (contractStatus[st]?.$2) {
-  'good' => n.good,
-  'warn' => warnColor,
-  'bad' => n.bad,
-  _ => n.mut,
-};
-
-Widget contractChip(Neo n, String st) => StChip(contractStatus[st]?.$1 ?? st, _stColor(n, st));
+/// .chip theo CTS của web.
+Widget contractChip(Neo n, String st) => HrChip(contractStatus[st]?.$1 ?? st, tone: contractStatus[st]?.$2 ?? '');
 
 /// Mục "Hợp đồng": ai có `me.canContracts` (quản trị viên, Ban lãnh đạo, phòng ban bật Hợp đồng).
 class ContractsPage extends StatefulWidget {
@@ -52,243 +48,200 @@ class _ContractsPageState extends State<ContractsPage> {
   }
 
   Future<void> _open(int? id) async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => ContractDialog(s, id, onChanged: _load),
-    );
+    await showWebModal<void>(context, builder: (_) => ContractDialog(s, id, onChanged: _load));
   }
 
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    final head = BizHeader(
-      Icons.work_outline,
-      'Hợp đồng bán hàng',
-      'Theo dõi hợp đồng, giá trị và tiền đã thu',
-      action: FilledButton.icon(onPressed: () => _open(null), icon: const Icon(Icons.add, size: 18), label: const Text('Hợp đồng mới')),
-    );
+    final head = BizHeader('briefcase', 'Hợp đồng bán hàng', 'Theo dõi hợp đồng, giá trị và tiền đã thu', store: s, action: Btn('Hợp đồng mới', kind: BtnKind.primary, icon: 'plus', small: isPhone(context), height: isPhone(context) ? 36 : null, onTap: () => _open(null))); // .top .btn trên điện thoại: cao 36, chữ 13
     final all = _all;
+    final phone = isPhone(context);
+    Widget body;
     if (all == null) {
-      return ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          head,
-          _err != null
-              ? Text(_err!, style: TextStyle(color: n.bad))
-              : const Padding(
-                  padding: EdgeInsets.all(40),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-        ],
-      );
-    }
-    final y = vnDay().substring(0, 4);
-    final live = all.where((c) => _liveStatus.contains(c['status'])).toList();
-    final signedY = live.where((c) => '${c['signedAt'] ?? ''}'.startsWith(y)).toList();
-    num sum(Iterable<Map> l, num Function(Map) f) => l.fold<num>(0, (a, c) => a + f(c));
-    final q = foldVi(_q).replaceAll(RegExp(r'[^a-z0-9]'), '');
-    final list = all
-        .where((c) => (_filter == 'all' || c['status'] == _filter) && (q.isEmpty || foldVi('${c['title']}${c['customer']}${c['code']}').replaceAll(RegExp(r'[^a-z0-9]'), '').contains(q)))
-        .toList();
-    return LayoutBuilder(
-      builder: (context, box) {
-        final wide = box.maxWidth >= 760;
-        return RefreshIndicator(
-          onRefresh: _load,
-          child: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              head,
-              bizGrid([
-                KpiTile('Ký trong năm $y', vndShort(sum(signedY, (c) => c['value'] as num)), sub: '${signedY.length} hợp đồng'),
-                KpiTile('Đã thu', vndShort(sum(live, (c) => c['paid'] as num))),
-                KpiTile('Còn phải thu', vndShort(sum(live, (c) => ((c['value'] as num) - (c['paid'] as num)).clamp(0, double.infinity)))),
-                KpiTile('Đang thảo', '${all.where((c) => c['status'] == 'draft').length}', sub: 'chưa ký'),
-              ], box.maxWidth >= 1000 ? 4 : 2),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  for (final f in [('all', 'Tất cả'), for (final e in contractStatus.entries) (e.key, e.value.$1)])
-                    ChoiceChip(label: Text(f.$2), selected: _filter == f.$1, showCheckmark: false, onSelected: (_) => setState(() => _filter = f.$1)),
-                  SizedBox(
-                    width: wide ? 260 : double.infinity,
-                    child: TextField(
-                      onChanged: (v) => setState(() => _q = v),
-                      decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 18), hintText: 'Tìm khách hàng, mã, tên', isDense: true),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Container(
-                decoration: BoxDecoration(
-                  color: n.card,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: n.line),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (wide) _headRow(n),
-                    for (final c in list) wide ? _row(n, c) : _card(n, c),
-                    if (list.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text('Chưa có hợp đồng nào.', style: TextStyle(color: n.mut)),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  static const _flex = [4, 2, 0, 2, 0]; // cột: hợp đồng, phụ trách, giá trị (120), đã thu, trạng thái (130)
-
-  Widget _cells(List<Widget> cs) => Row(
-    children: [
-      for (var i = 0; i < cs.length; i++) ...[if (i > 0) const SizedBox(width: 12), _flex[i] == 0 ? SizedBox(width: i == 2 ? 120 : 130, child: cs[i]) : Expanded(flex: _flex[i], child: cs[i])],
-    ],
-  );
-
-  Widget _headRow(Neo n) {
-    Text h(String t, [TextAlign a = TextAlign.left]) => Text(
-      t.toUpperCase(),
-      textAlign: a,
-      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .5, color: n.faint),
-    );
-    return Container(
-      color: n.card2,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      child: _cells([h('Hợp đồng'), h('Phụ trách'), h('Giá trị', TextAlign.right), h('Đã thu'), h('Trạng thái')]),
-    );
-  }
-
-  int _pct(Map c) => (c['value'] as num) > 0 ? ((c['paid'] as num) / (c['value'] as num) * 100).round().clamp(0, 100) : 0;
-
-  Widget _bar(Neo n, int pct) => ClipRRect(
-    borderRadius: BorderRadius.circular(3),
-    child: LinearProgressIndicator(value: pct / 100, minHeight: 6, color: n.good, backgroundColor: n.card2),
-  );
-
-  Widget _titleBlock(Neo n, Map c) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        '${c['customer']}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontWeight: FontWeight.w700),
-      ),
-      Text(
-        '${c['code']} · ${c['title']}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: n.mut, fontSize: 12),
-      ),
-    ],
-  );
-
-  Widget _row(Neo n, Map c) {
-    final u = s.userById(c['ownerId'] as int);
-    final pct = _pct(c);
-    return InkWell(
-      onTap: () => _open(c['id'] as int),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: n.line.withValues(alpha: .6))),
-        ),
-        child: _cells([
-          _titleBlock(n, c),
-          Row(
-            children: [
-              Avatar(s, u, size: 22),
-              const SizedBox(width: 6),
-              Expanded(child: Text(u.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
-            ],
-          ),
-          Text(
-            vndShort(c['value'] as num),
-            textAlign: TextAlign.right,
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _bar(n, pct),
-              const SizedBox(height: 3),
-              Text('$pct% · ${vndShort(c['paid'] as num)}', style: TextStyle(fontSize: 12, color: n.mut)),
-            ],
-          ),
-          Align(alignment: Alignment.centerLeft, child: contractChip(n, c['status'] as String)),
-        ]),
-      ),
-    );
-  }
-
-  /// Điện thoại: mỗi hợp đồng một thẻ có nhãn thay cho bảng nhiều cột.
-  Widget _card(Neo n, Map c) {
-    final u = s.userById(c['ownerId'] as int);
-    final pct = _pct(c);
-    Widget lab(String l, Widget v) => Row(
-      children: [
-        SizedBox(
-          width: 84,
-          child: Text(l, style: TextStyle(color: n.faint, fontSize: 12)),
-        ),
-        Expanded(child: v),
-      ],
-    );
-    return InkWell(
-      onTap: () => _open(c['id'] as int),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: n.line.withValues(alpha: .6))),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+      body = _err != null ? webEmpty(context, _err!) : webEmpty(context, 'Đang tải…');
+    } else {
+      final y = vnDay().substring(0, 4);
+      final live = all.where((c) => _liveStatus.contains(c['status'])).toList();
+      final signedY = live.where((c) => '${c['signedAt'] ?? ''}'.startsWith(y)).toList();
+      num sum(Iterable<Map> l, num Function(Map) f) => l.fold<num>(0, (a, c) => a + f(c));
+      final q = foldVi(_q).replaceAll(RegExp(r'[^a-z0-9]'), '');
+      final list = all
+          .where((c) => (_filter == 'all' || c['status'] == _filter) && (q.isEmpty || foldVi('${c['title']}${c['customer']}${c['code']}').replaceAll(RegExp(r'[^a-z0-9]'), '').contains(q)))
+          .toList();
+      final seg = hrSeg(context, [('all', 'Tất cả'), for (final e in contractStatus.entries) (e.key, e.value.$1)], _filter, (v) => setState(() => _filter = v));
+      final search = WSearch(hint: 'Tìm khách hàng, mã, tên', width: phone ? null : 260, onChanged: (v) => setState(() => _q = v));
+      body = RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          padding: attBodyPad(context),
           children: [
-            Row(
-              children: [
-                Expanded(child: _titleBlock(n, c)),
-                const SizedBox(width: 8),
-                contractChip(n, c['status'] as String),
-              ],
+            bizGrid([
+              KpiTile('Ký trong năm $y', vndShort(sum(signedY, (c) => c['value'] as num)), sub: '${signedY.length} hợp đồng'),
+              KpiTile('Đã thu', vndShort(sum(live, (c) => c['paid'] as num)), sub: ''),
+              KpiTile('Còn phải thu', vndShort(sum(live, (c) => ((c['value'] as num) - (c['paid'] as num)).clamp(0, double.infinity))), sub: ''),
+              KpiTile('Đang thảo', '${all.where((c) => c['status'] == 'draft').length}', sub: 'chưa ký'),
+            ], kpiCols(context)),
+            const SizedBox(height: 16),
+            LayoutBuilder(
+              builder: (context, c) => c.maxWidth >= 900
+                  ? Row(children: [seg, const Spacer(), search])
+                  : Wrap(spacing: 8, runSpacing: 8, children: [seg, SizedBox(width: phone ? c.maxWidth : 260, child: search)]),
             ),
-            const SizedBox(height: 8),
-            lab('Giá trị', Text(vndShort(c['value'] as num), style: const TextStyle(fontWeight: FontWeight.w700))),
-            const SizedBox(height: 4),
-            lab(
-              'Đã thu',
-              Row(
-                children: [
-                  Expanded(child: _bar(n, pct)),
-                  const SizedBox(width: 8),
-                  Text('$pct% · ${vndShort(c['paid'] as num)}', style: TextStyle(fontSize: 12, color: n.mut)),
-                ],
+            const SizedBox(height: 10),
+            Container(
+              decoration: BoxDecoration(
+                color: n.card,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: n.line),
               ),
-            ),
-            const SizedBox(height: 4),
-            lab(
-              'Phụ trách',
-              Row(
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Avatar(s, u, size: 20),
-                  const SizedBox(width: 6),
-                  Expanded(child: Text(u.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  _headRow(n, phone),
+                  for (final c in list) _ContractRow(s, c, phone, () => _open(c['id'] as int)),
+                  if (list.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text('Chưa có hợp đồng nào.', style: TextStyle(color: n.mut)),
+                    ),
                 ],
               ),
             ),
           ],
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [head, Expanded(child: body)],
+    );
+  }
+
+  Widget _headRow(Neo n, bool phone) {
+    Text h(String t, [TextAlign a = TextAlign.left]) => Text(
+      t.toUpperCase(),
+      textAlign: a,
+      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .55, color: n.faint),
+    );
+    return Container(
+      color: n.card2,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: phone
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [Expanded(child: h('Hợp đồng')), h('Giá trị', TextAlign.right)]),
+                const SizedBox(height: 12),
+                h('Trạng thái'),
+              ],
+            )
+          : ctCells([h('Hợp đồng'), h('Phụ trách'), h('Giá trị', TextAlign.right), h('Đã thu'), h('Trạng thái')]),
+    );
+  }
+}
+
+/// Lưới cột .ct-row: 2fr 1fr 120px minmax(120px,1fr) 130px, cách 12.
+Widget ctCells(List<Widget> cs) => LayoutBuilder(
+  builder: (context, c) {
+    final free = c.maxWidth - 120 - 130 - 48;
+    final fr = free / 4; // 2fr + 1fr + 1fr
+    final pay = fr < 120 ? 120.0 : fr;
+    final rest = free - pay;
+    return Row(
+      children: [
+        SizedBox(width: rest * 2 / 3, child: cs[0]),
+        const SizedBox(width: 12),
+        SizedBox(width: rest / 3, child: cs[1]),
+        const SizedBox(width: 12),
+        SizedBox(width: 120, child: cs[2]),
+        const SizedBox(width: 12),
+        SizedBox(width: pay, child: cs[3]),
+        const SizedBox(width: 12),
+        SizedBox(width: 130, child: cs[4]),
+      ],
+    );
+  },
+);
+
+/// Một dòng .ct-row (rê chuột nền đỏ nhạt 6%); điện thoại: hợp đồng + giá trị, trạng thái xuống dòng.
+class _ContractRow extends StatefulWidget {
+  const _ContractRow(this.s, this.c, this.phone, this.onTap);
+  final Store s;
+  final Map c;
+  final bool phone;
+  final VoidCallback onTap;
+  @override
+  State<_ContractRow> createState() => _ContractRowState();
+}
+
+class _ContractRowState extends State<_ContractRow> {
+  bool _h = false;
+  @override
+  Widget build(BuildContext context) {
+    final n = context.neo;
+    final c = widget.c;
+    final u = widget.s.userById(c['ownerId'] as int);
+    final pct = (c['value'] as num) > 0 ? ((c['paid'] as num) / (c['value'] as num) * 100).round().clamp(0, 100) : 0;
+    final title = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('${c['customer']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: n.tx, fontSize: 15)),
+        Text('${c['code']} · ${c['title']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: n.mut, fontSize: 12)),
+      ],
+    );
+    final value = Text(vndShort(c['value'] as num), textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.w700, color: n.tx, fontFeatures: const [FontFeature.tabularFigures()]));
+    final chip = Align(alignment: Alignment.centerLeft, child: FittedBox(fit: BoxFit.scaleDown, child: contractChip(n, c['status'] as String)));
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _h = true),
+      onExit: (_) => setState(() => _h = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: _h ? n.acc.withValues(alpha: .06) : null,
+            border: Border(bottom: BorderSide(color: n.line.withValues(alpha: .6))),
+          ),
+          child: widget.phone
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(children: [Expanded(child: title), const SizedBox(width: 12), value]),
+                    const SizedBox(height: 12),
+                    chip,
+                  ],
+                )
+              : ctCells([
+                  title,
+                  Row(
+                    children: [
+                      Avatar(widget.s, u, size: 22),
+                      const SizedBox(width: 6),
+                      Expanded(child: Text(u.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: n.mut))),
+                    ],
+                  ),
+                  value,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        height: 5,
+                        decoration: BoxDecoration(color: n.tx.withValues(alpha: .10), borderRadius: BorderRadius.circular(3)),
+                        alignment: Alignment.centerLeft,
+                        child: FractionallySizedBox(
+                          widthFactor: pct / 100,
+                          child: Container(decoration: BoxDecoration(color: n.acc, borderRadius: BorderRadius.circular(3))),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text('$pct% · ${vndShort(c['paid'] as num)}', style: TextStyle(fontSize: 11, color: n.mut)),
+                    ],
+                  ),
+                  chip,
+                ]),
         ),
       ),
     );
@@ -427,179 +380,102 @@ class _ContractDialogState extends State<ContractDialog> {
     final c = _c;
     final owners = _owners;
     if (!owners.any((u) => u.id == _owner)) owners.add(s.userById(_owner!));
-    Widget pair(List<Widget> ws, bool narrow) => narrow
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < ws.length; i++) ...[if (i > 0) const SizedBox(height: 12), ws[i]],
-            ],
-          )
-        : Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (var i = 0; i < ws.length; i++) ...[if (i > 0) const SizedBox(width: 10), Expanded(child: ws[i])],
-            ],
-          );
-    return Dialog(
-      insetPadding: const EdgeInsets.all(12),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 680),
-        child: _loading && c == null
-            ? const SizedBox(height: 200, child: Center(child: CircularProgressIndicator()))
-            : LayoutBuilder(
-                builder: (context, box) {
-                  final narrow = box.maxWidth < 520;
-                  return ListView(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.all(20),
-                    children: [
-                      Row(
+    // .row của web: các ô flex, hẹp quá tổng min-width thì xuống dòng
+    Widget row(List<(Widget, int, double)> ws, {double gap = 10}) => LayoutBuilder(
+      builder: (context, box) => box.maxWidth >= ws.fold<double>(0, (a, w) => a + w.$3) + gap * (ws.length - 1)
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (var i = 0; i < ws.length; i++) ...[if (i > 0) SizedBox(width: gap), ws[i].$2 == 0 ? SizedBox(width: ws[i].$3, child: ws[i].$1) : Expanded(flex: ws[i].$2, child: ws[i].$1)],
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < ws.length; i++) ...[if (i > 0) const SizedBox(height: 12), ws[i].$1],
+              ],
+            ),
+    );
+    if (_loading && c == null) {
+      return ModalBody(title: 'Hợp đồng', icon: 'briefcase', children: [webEmpty(context, 'Đang tải…')]);
+    }
+    return ModalBody(
+      title: c != null ? '${c['code']}' : 'Hợp đồng mới',
+      icon: 'briefcase',
+      children: [
+        const SizedBox(height: 14),
+        row([(flField(context, 'Khách hàng', _customer, max: 160), 2, 220), (flField(context, 'Liên hệ', _contact, hint: 'Tên, SĐT, email', max: 200), 1, 180)]),
+        const SizedBox(height: 12),
+        flField(context, 'Nội dung hợp đồng', _title, hint: 'Ví dụ: Cung cấp phần mềm quản lý', max: 200),
+        const SizedBox(height: 12),
+        row([
+          (flField(context, 'Giá trị (₫)', _value, hint: '250.000.000', kb: TextInputType.number, fmt: [moneyFormatter]), 1, 180),
+          (Fl('Trạng thái', FlSelect<String>(_status, [for (final e in contractStatus.entries) (e.key, e.value.$1)], (v) => setState(() => _status = v!))), 1, 160),
+          (Fl('Phụ trách', FlSelect<int>(_owner!, [for (final u in owners) (u.id, u.name)], (v) => setState(() => _owner = v), key: ValueKey('o${c?['id']}'))), 1, 180),
+        ]),
+        const SizedBox(height: 12),
+        row([
+          (DayField('Ngày ký', _signedAt, (v) => setState(() => _signedAt = v), clearable: true), 1, 0),
+          (DayField('Bắt đầu', _startDay, (v) => setState(() => _startDay = v), clearable: true), 1, 0),
+          (DayField('Kết thúc', _endDay, (v) => setState(() => _endDay = v), clearable: true), 1, 0),
+        ]),
+        const SizedBox(height: 12),
+        flField(context, 'Ghi chú', _note, lines: 2, max: 2000),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            Btn('Đóng', onTap: () => Navigator.pop(context)),
+            const SizedBox(width: 12),
+            Btn(c != null ? 'Lưu' : 'Tạo hợp đồng', kind: BtnKind.primary, onTap: _busy ? null : _save),
+          ],
+        ),
+        if (c != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            'TIỀN ĐÃ THU · ${vnd(c['paid'] as num)} / ${vnd(c['value'] as num)}'.toUpperCase(),
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .66, color: n.faint),
+          ),
+          const SizedBox(height: 6),
+          if (_pays.isEmpty) Text('Chưa thu đợt nào.', style: TextStyle(color: n.mut)),
+          for (final p in _pays)
+            Container(
+              key: ValueKey(p['id']),
+              margin: const EdgeInsets.only(bottom: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              constraints: const BoxConstraints(minHeight: 36),
+              decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(10)),
+              child: Row(
+                children: [
+                  NeoIcon('check', size: 14, color: n.good),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
                         children: [
-                          const Icon(Icons.work_outline, size: 20),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(c != null ? '${c['code']}' : 'Hợp đồng mới', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                          TextSpan(
+                            text: vnd(p['amount'] as num),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
-                          IconButton(tooltip: 'Đóng', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
+                          TextSpan(text: ' · ${fmtDay(p['day'] as String)}${'${p['note'] ?? ''}'.isNotEmpty ? ' · ${p['note']}' : ''}'),
                         ],
                       ),
-                      const SizedBox(height: 14),
-                      pair([
-                        TextField(
-                          controller: _customer,
-                          inputFormatters: [LengthLimitingTextInputFormatter(160)],
-                          decoration: const InputDecoration(labelText: 'Khách hàng'),
-                        ),
-                        TextField(
-                          controller: _contact,
-                          inputFormatters: [LengthLimitingTextInputFormatter(200)],
-                          decoration: const InputDecoration(labelText: 'Liên hệ', hintText: 'Tên, SĐT, email'),
-                        ),
-                      ], narrow),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _title,
-                        inputFormatters: [LengthLimitingTextInputFormatter(200)],
-                        decoration: const InputDecoration(labelText: 'Nội dung hợp đồng', hintText: 'Ví dụ: Cung cấp phần mềm quản lý'),
-                      ),
-                      const SizedBox(height: 12),
-                      pair([
-                        TextField(
-                          controller: _value,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [moneyFormatter],
-                          decoration: const InputDecoration(labelText: 'Giá trị (₫)', hintText: '250.000.000'),
-                        ),
-                        DropdownButtonFormField<String>(
-                          initialValue: _status,
-                          isExpanded: true,
-                          decoration: const InputDecoration(labelText: 'Trạng thái'),
-                          items: [for (final e in contractStatus.entries) DropdownMenuItem(value: e.key, child: Text(e.value.$1))],
-                          onChanged: (v) => setState(() => _status = v!),
-                        ),
-                        DropdownButtonFormField<int>(
-                          key: ValueKey('o${c?['id']}'),
-                          initialValue: _owner,
-                          isExpanded: true,
-                          decoration: const InputDecoration(labelText: 'Phụ trách'),
-                          items: [
-                            for (final u in owners)
-                              DropdownMenuItem(
-                                value: u.id,
-                                child: Text(u.name, overflow: TextOverflow.ellipsis),
-                              ),
-                          ],
-                          onChanged: (v) => setState(() => _owner = v),
-                        ),
-                      ], narrow),
-                      const SizedBox(height: 12),
-                      pair([
-                        DayField('Ngày ký', _signedAt, (v) => setState(() => _signedAt = v), clearable: true),
-                        DayField('Bắt đầu', _startDay, (v) => setState(() => _startDay = v), clearable: true),
-                        DayField('Kết thúc', _endDay, (v) => setState(() => _endDay = v), clearable: true),
-                      ], narrow),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _note,
-                        minLines: 2,
-                        maxLines: 5,
-                        inputFormatters: [LengthLimitingTextInputFormatter(2000)],
-                        decoration: const InputDecoration(labelText: 'Ghi chú'),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Đóng')),
-                          const SizedBox(width: 8),
-                          FilledButton(onPressed: _busy ? null : _save, child: Text(c != null ? 'Lưu' : 'Tạo hợp đồng')),
-                        ],
-                      ),
-                      if (c != null) ...[
-                        const SizedBox(height: 18),
-                        Text('Tiền đã thu · ${vnd(c['paid'] as num)} / ${vnd(c['value'] as num)}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 8),
-                        if (_pays.isEmpty) Text('Chưa thu đợt nào.', style: TextStyle(color: n.mut)),
-                        for (final p in _pays)
-                          Container(
-                            key: ValueKey(p['id']),
-                            margin: const EdgeInsets.only(bottom: 6),
-                            padding: const EdgeInsets.only(left: 10),
-                            decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(10)),
-                            child: Row(
-                              children: [
-                                Icon(Icons.check, size: 14, color: n.good),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text.rich(
-                                    TextSpan(
-                                      children: [
-                                        TextSpan(
-                                          text: vnd(p['amount'] as num),
-                                          style: const TextStyle(fontWeight: FontWeight.w700),
-                                        ),
-                                        TextSpan(text: ' · ${fmtDay(p['day'] as String)}${'${p['note'] ?? ''}'.isNotEmpty ? ' · ${p['note']}' : ''}'),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                trashButton(context, hint: 'Bấm lần nữa để xoá khoản thu', label: 'Xoá khoản thu', onConfirm: () => _delPay(p), size: 15),
-                              ],
-                            ),
-                          ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          crossAxisAlignment: WrapCrossAlignment.end,
-                          children: [
-                            SizedBox(
-                              width: narrow ? double.infinity : 170,
-                              child: TextField(
-                                controller: _payAmount,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [moneyFormatter],
-                                decoration: const InputDecoration(labelText: 'Số tiền thu', hintText: '100.000.000'),
-                              ),
-                            ),
-                            SizedBox(width: narrow ? double.infinity : 160, child: DayField('Ngày', _payDay, (v) => setState(() => _payDay = v ?? _payDay))),
-                            SizedBox(
-                              width: narrow ? double.infinity : 170,
-                              child: TextField(
-                                controller: _payNote,
-                                inputFormatters: [LengthLimitingTextInputFormatter(200)],
-                                decoration: const InputDecoration(labelText: 'Ghi chú', hintText: 'Đợt 1'),
-                              ),
-                            ),
-                            OutlinedButton(onPressed: _busy ? null : _pay, child: const Text('Ghi thu')),
-                          ],
-                        ),
-                      ],
-                    ],
-                  );
-                },
+                      style: TextStyle(fontSize: 13, color: n.tx),
+                    ),
+                  ),
+                  trashButton(context, hint: 'Bấm lần nữa để xoá khoản thu', label: 'Xoá khoản thu', onConfirm: () => _delPay(p), size: 13, box: 24),
+                ],
               ),
-      ),
+            ),
+          const SizedBox(height: 10),
+          row(gap: 8, [
+            (flField(context, 'Số tiền thu', _payAmount, hint: '100.000.000', kb: TextInputType.number, fmt: [moneyFormatter]), 1, 140),
+            (DayField('Ngày', _payDay, (v) => setState(() => _payDay = v ?? _payDay)), 0, 160),
+            (flField(context, 'Ghi chú', _payNote, hint: 'Đợt 1', max: 200), 1, 140),
+            (Btn('Ghi thu', onTap: _busy ? null : _pay), 0, 90),
+          ]),
+        ],
+      ],
     );
   }
 }

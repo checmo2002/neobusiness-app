@@ -1,19 +1,20 @@
 import 'dart:async';
 
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'daily_kit.dart' show Btn, BtnKind, WPanel, WChip, Fl, flInput, showWebModal, ModalBody, formActions;
+import 'icons.dart';
 import 'jobs.dart';
 import 'login.dart';
+import 'plan.dart' show PlanCard, CurBtn;
 import 'platform.dart';
 import 'scan.dart';
 import 'settings.dart';
-
-/// Ảnh công ty (coFace của web): ảnh đại diện, không có thì chữ cái đầu.
-Widget coFace(Store s, Map c, double size) => Avatar(s, User({'id': c['id'] ?? 0, 'name': c['name'] ?? '', 'avatar': c['avatar']}), size: size);
 
 /// Mở link mời `/join/mã` (askJoin của web): xem trước công ty rồi gửi yêu cầu tham gia.
 /// Chưa đăng nhập: nhớ mã vào [Store.pendingJoin]; trả về true nếu người dùng chọn "Tạo tài khoản", false nếu "Đăng nhập".
@@ -29,7 +30,7 @@ Future<bool?> askJoin(BuildContext context, Store s, String code) async {
   if (s.pendingJoin == code) s.pendingJoin = null;
   if (!context.mounted) return null;
   final signedIn = s.phase == Phase.noCompany || s.phase == Phase.ready;
-  final r = await showDialog<Object>(context: context, builder: (_) => _JoinDialog(s, code, info, signedIn));
+  final r = await showWebModal<Object>(context, builder: (_) => _JoinDialog(s, code, info, signedIn));
   if (!signedIn) {
     if (r is bool && info['active'] == true) s.pendingJoin = code;
     return r is bool ? r : null;
@@ -83,54 +84,57 @@ class _JoinDialogState extends State<_JoinDialog> {
     final c = (widget.info['company'] as Map?) ?? {};
     final active = widget.info['active'] == true;
     final dept = widget.info['dept'];
-    return AlertDialog(
-      title: Text('Tham gia ${c['name'] ?? ''}'),
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              coFace(widget.s, c, 64),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                    Text('${c['name'] ?? ''}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-                    if (c['badge'] != null) Tooltip(message: '${c['badgeName'] ?? 'Đã xác minh'}', child: Icon(Icons.verified, size: 16, color: n.acc)),
-                  ]),
-                  const SizedBox(height: 4),
-                  Text('${c['members'] ?? 0} thành viên${dept != null ? ' · mời vào phòng $dept' : ''}', style: TextStyle(color: n.mut)),
-                  if ('${c['description'] ?? ''}'.isNotEmpty) ...[const SizedBox(height: 8), Text('${c['description']}')],
+    final muted = TextStyle(color: n.mut, fontSize: 13);
+    return ModalBody(
+      title: 'Tham gia ${c['name'] ?? ''}',
+      icon: 'users',
+      children: [
+        // .join-card: ảnh công ty 64 + tên 17/700, số thành viên, mô tả
+        Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            coFace(widget.s, c, 64),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  Text('${c['name'] ?? ''}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                  if (c['badge'] != null) VerifiedBadge(c, size: 16),
                 ]),
-              ),
-            ]),
-            const SizedBox(height: 14),
-            if (!active)
-              Text('Link mời này đã hết hạn hoặc bị tắt. Xin Nhân sự công ty link mới.', style: TextStyle(color: n.bad))
-            else if (!widget.signedIn)
-              Text('Đăng nhập hoặc tạo tài khoản cá nhân, rồi gửi yêu cầu tham gia. Nhân sự công ty sẽ xem và duyệt.', style: TextStyle(color: n.mut))
-            else ...[
-              TextField(
-                controller: _note,
-                maxLength: 300,
-                decoration: const InputDecoration(labelText: 'Lời nhắn cho Nhân sự (không bắt buộc)', hintText: 'Ví dụ: Em là Lan, nhân viên kinh doanh mới', counterText: ''),
-              ),
-              const SizedBox(height: 8),
-              Text('Nhân sự công ty sẽ xem và duyệt. Được duyệt xong, công ty hiện trong app của bạn.', style: TextStyle(color: n.mut, fontSize: 13)),
-            ],
-            if (_err != null) ...[const SizedBox(height: 10), Text(_err!, style: TextStyle(color: n.bad))],
+                const SizedBox(height: 4),
+                Text('${c['members'] ?? 0} thành viên${dept != null ? ' · mời vào phòng $dept' : ''}', style: TextStyle(color: n.mut)),
+                if ('${c['description'] ?? ''}'.isNotEmpty) ...[const SizedBox(height: 8), Text('${c['description']}')],
+              ]),
+            ),
           ]),
         ),
-      ),
-      actions: [
         if (!active)
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Đóng'))
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text('Link mời này đã hết hạn hoặc bị tắt. Xin Nhân sự công ty link mới.', style: TextStyle(color: n.bad, fontSize: 14, fontWeight: FontWeight.w600)),
+          )
         else if (!widget.signedIn) ...[
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Tôi đã có tài khoản')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Tạo tài khoản')),
+          // chỉ có trong app: mở link mời khi chưa đăng nhập
+          const SizedBox(height: 14),
+          Text('Đăng nhập hoặc tạo tài khoản cá nhân, rồi gửi yêu cầu tham gia. Nhân sự công ty sẽ xem và duyệt.', style: muted),
+          formActions([Btn('Tôi đã có tài khoản', onTap: () => Navigator.pop(context, false)), Btn.primary('Tạo tài khoản', onTap: () => Navigator.pop(context, true))]),
         ] else ...[
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Huỷ')),
-          FilledButton(onPressed: _busy ? null : _send, child: const Text('Gửi yêu cầu tham gia')),
+          const SizedBox(height: 14),
+          webField(
+            context,
+            'Lời nhắn cho Nhân sự (không bắt buộc)',
+            top: 0,
+            TextField(
+              controller: _note,
+              maxLength: 300,
+              style: const TextStyle(fontSize: 16),
+              decoration: const InputDecoration(hintText: 'Ví dụ: Em là Lan, nhân viên kinh doanh mới', counterText: '', contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10)),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text('Nhân sự công ty sẽ xem và duyệt. Được duyệt xong, công ty hiện trong app của bạn.', style: muted),
+          if (_err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_err!, style: TextStyle(color: n.bad, fontSize: 14, fontWeight: FontWeight.w600))),
+          formActions([Btn('Huỷ', onTap: () => Navigator.pop(context)), Btn.primary('Gửi yêu cầu tham gia', onTap: _busy ? null : _send)]),
         ],
       ],
     );
@@ -150,33 +154,43 @@ Future<void> approveQrLogin(BuildContext context, Store s, String idOrLink) asyn
     return;
   }
   if (!context.mounted) return;
-  final n = context.neo;
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (d) => AlertDialog(
-      title: const Text('Đăng nhập trên thiết bị khác?'),
-      content: SizedBox(
-        width: 420,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            Icon(Icons.language, size: 28, color: n.mut),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${info['device']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                Text('Địa chỉ IP ${info['ip']} · ${hhmm(DateTime.fromMillisecondsSinceEpoch((info['at'] ?? 0) as int))}', style: TextStyle(color: n.mut, fontSize: 12)),
-              ]),
-            ),
-          ]),
+  final ok = await showWebModal<bool>(
+    context,
+    builder: (d) {
+      final n = d.neo;
+      return ModalBody(
+        title: 'Đăng nhập trên thiết bị khác?',
+        icon: 'qr',
+        children: [
           const SizedBox(height: 14),
-          Text('Thiết bị này sẽ đăng nhập bằng tài khoản ${s.me['email'] ?? ''}. Chỉ đồng ý nếu chính bạn vừa mở trang đăng nhập trên máy đó.'),
-        ]),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(d, false), child: Text('Từ chối', style: TextStyle(color: n.bad))),
-        FilledButton.icon(onPressed: () => Navigator.pop(d, true), icon: const Icon(Icons.check, size: 16), label: const Text('Đồng ý')),
-      ],
-    ),
+          // .ql-dev: ô thiết bị nền --card2
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(12)),
+            child: Row(children: [
+              NeoIcon('globe', size: 28, color: n.tx),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${info['device']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  Text('Địa chỉ IP ${info['ip']} · ${hhmm(DateTime.fromMillisecondsSinceEpoch((info['at'] ?? 0) as int))}', style: TextStyle(color: n.mut, fontSize: 13)),
+                ]),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          Text.rich(TextSpan(children: [
+            const TextSpan(text: 'Thiết bị này sẽ đăng nhập bằng tài khoản '),
+            TextSpan(text: '${s.me['email'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+            const TextSpan(text: '. Chỉ đồng ý nếu chính bạn vừa mở trang đăng nhập trên máy đó.'),
+          ])),
+          formActions([
+            Btn('Từ chối', kind: BtnKind.danger, onTap: () => Navigator.pop(d, false)),
+            Btn.primary('Đồng ý', icon: 'check', onTap: () => Navigator.pop(d, true)),
+          ]),
+        ],
+      );
+    },
   );
   if (ok == null) return;
   try {
@@ -187,20 +201,18 @@ Future<void> approveQrLogin(BuildContext context, Store s, String idOrLink) asyn
   }
 }
 
-/// Hộp nhập link / mã đăng nhập QR rồi xác nhận; điện thoại có thêm nút "Quét mã".
+/// Hộp nhập link / mã đăng nhập QR rồi xác nhận; điện thoại có thêm nút "Quét mã". (Chỉ có trong app.)
 Future<void> askQrApprove(BuildContext context, Store s) async {
   final c = TextEditingController();
-  final v = await showDialog<String>(
-    context: context,
-    builder: (d) => AlertDialog(
-      title: const Text('Xác nhận đăng nhập bằng mã QR'),
-      content: SizedBox(
-        width: 420,
-        child: linkField(d, c, const InputDecoration(labelText: 'Link quét được hoặc mã ghi dưới mã QR', hintText: 'https://…/ql/…')),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(d), child: const Text('Huỷ')),
-        FilledButton(onPressed: () => Navigator.pop(d, c.text), child: const Text('Tiếp tục')),
+  final v = await showWebModal<String>(
+    context,
+    builder: (d) => ModalBody(
+      title: 'Xác nhận đăng nhập bằng mã QR',
+      icon: 'qr',
+      children: [
+        const SizedBox(height: 14),
+        Fl('Link quét được hoặc mã ghi dưới mã QR', linkField(d, c, flInput(d, hint: 'https://…/ql/…'))),
+        formActions([Btn('Huỷ', onTap: () => Navigator.pop(d)), Btn.primary('Tiếp tục', onTap: () => Navigator.pop(d, c.text))]),
       ],
     ),
   );
@@ -208,51 +220,50 @@ Future<void> askQrApprove(BuildContext context, Store s) async {
   if (v != null && v.trim().isNotEmpty && context.mounted) await approveQrLogin(context, s, v);
 }
 
-/// Chính sách quyền riêng tư (PRIVACY_HTML của web).
-Future<void> showPrivacy(BuildContext context) {
-  final n = context.neo;
-  Widget h(String t) => Padding(padding: const EdgeInsets.only(top: 14, bottom: 6), child: Text(t, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)));
-  Widget p(String t) => Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(t, style: const TextStyle(height: 1.45)));
-  Widget li(String t) => Padding(
-    padding: const EdgeInsets.only(left: 6, bottom: 4),
-    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('•  '), Expanded(child: Text(t, style: const TextStyle(height: 1.45)))]),
-  );
-  return showDialog(
-    context: context,
-    builder: (d) => AlertDialog(
-      title: const Text('Chính sách quyền riêng tư'),
-      content: SizedBox(
-        width: 620,
-        child: SingleChildScrollView(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Bản mẫu do NeoBusiness cung cấp. Công ty vận hành nền tảng nên rà soát cùng luật sư trước khi công bố chính thức.', style: TextStyle(color: n.mut)),
-            h('1. Dữ liệu chúng tôi lưu'),
-            li('Thông tin tài khoản: họ tên, email, ảnh đại diện, chức vụ, phòng ban do công ty bạn cấp.'),
-            li('Nội dung bạn tạo: tin nhắn, tệp, lịch, công việc, đơn từ, hợp đồng.'),
-            li('Chấm công: giờ vào / ra, cách chấm (WiFi, mã QR, ứng dụng) và địa chỉ IP lúc chấm.'),
-            li('Nhật ký đăng nhập và thao tác quản trị để bảo mật.'),
-            p('Âm thanh và hình ảnh cuộc gọi đi thẳng giữa các máy (WebRTC), máy chủ không ghi lại.'),
-            h('2. Ai xem được'),
-            li('Tin nhắn riêng: chỉ hai người trong cuộc. Quản trị viên không đọc được.'),
-            li('Kênh phòng ban: thành viên phòng và Ban lãnh đạo. Nhóm riêng tư: chỉ thành viên nhóm; truy cập khẩn cấp bắt buộc ghi lý do, có thời hạn và báo cho cả nhóm.'),
-            li('Chấm công, đơn từ: bạn, người duyệt, Nhân sự, Ban lãnh đạo của công ty.'),
-            h('3. Lưu ở đâu'),
-            p('Trên máy chủ do công ty vận hành nền tảng quản lý. Không bán hay chia sẻ cho bên thứ ba quảng cáo.'),
-            h('4. Quyền của bạn'),
-            li('Xem và tải về dữ liệu cá nhân: Cài đặt người dùng > Quyền riêng tư > Tải dữ liệu của tôi.'),
-            li('Sửa hồ sơ trong Cài đặt người dùng.'),
-            li('Xoá tài khoản: tin nhắn riêng, tệp cá nhân, ảnh và thông tin hồ sơ bị xoá. Hồ sơ công việc (chấm công, đơn từ, việc được giao, hợp đồng, tin trong kênh công ty) được công ty giữ lại theo nghĩa vụ lao động, kế toán, và hiển thị là "Người dùng đã xoá".'),
-            li('Phản đối, hạn chế xử lý: liên hệ quản trị viên công ty hoặc nhà vận hành nền tảng.'),
-            p('Chính sách tham chiếu Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân.'),
-          ]),
-        ),
-      ),
-      actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Đóng'))],
-    ),
-  );
-}
+/// Chính sách quyền riêng tư (PRIVACY_HTML của web, hộp "Quyền riêng tư" với .privacy: chữ 14, dòng 1.6).
+Future<void> showPrivacy(BuildContext context) => showWebModal(
+  context,
+  builder: (d) {
+    final n = d.neo;
+    const body = TextStyle(fontSize: 14, height: 1.6);
+    Widget h(String t) => Padding(padding: const EdgeInsets.only(top: 18, bottom: 6), child: Text(t, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)));
+    Widget p(String t) => Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(t, style: body));
+    Widget li(String t) => Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('•  ', style: body), Expanded(child: Text(t, style: body))]),
+    );
+    return ModalBody(
+      title: 'Quyền riêng tư',
+      icon: 'shield',
+      children: [
+        const SizedBox(height: 14),
+        const Text('Chính sách quyền riêng tư', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, height: 1.3)),
+        const SizedBox(height: 6),
+        Text('Bản mẫu do NeoBusiness cung cấp. Công ty vận hành nền tảng nên rà soát cùng luật sư trước khi công bố chính thức.', style: body.copyWith(color: n.mut)),
+        h('1. Dữ liệu chúng tôi lưu'),
+        li('Thông tin tài khoản: họ tên, email, ảnh đại diện, chức vụ, phòng ban do công ty bạn cấp.'),
+        li('Nội dung bạn tạo: tin nhắn, tệp, lịch, công việc, đơn từ, hợp đồng.'),
+        li('Chấm công: giờ vào / ra, cách chấm (WiFi, mã QR, ứng dụng) và địa chỉ IP lúc chấm.'),
+        li('Nhật ký đăng nhập và thao tác quản trị để bảo mật.'),
+        p('Âm thanh và hình ảnh cuộc gọi đi thẳng giữa các máy (WebRTC), máy chủ không ghi lại.'),
+        h('2. Ai xem được'),
+        li('Tin nhắn riêng: chỉ hai người trong cuộc. Quản trị viên không đọc được.'),
+        li('Kênh phòng ban: thành viên phòng và Ban lãnh đạo. Nhóm riêng tư: chỉ thành viên nhóm; truy cập khẩn cấp bắt buộc ghi lý do, có thời hạn và báo cho cả nhóm.'),
+        li('Chấm công, đơn từ: bạn, người duyệt, Nhân sự, Ban lãnh đạo của công ty.'),
+        h('3. Lưu ở đâu'),
+        p('Trên máy chủ do công ty vận hành nền tảng quản lý. Không bán hay chia sẻ cho bên thứ ba quảng cáo.'),
+        h('4. Quyền của bạn'),
+        li('Xem và tải về dữ liệu cá nhân: Cài đặt người dùng > Quyền riêng tư > Tải dữ liệu của tôi.'),
+        li('Sửa hồ sơ trong Cài đặt người dùng.'),
+        li('Xoá tài khoản: tin nhắn riêng, tệp cá nhân, ảnh và thông tin hồ sơ bị xoá. Hồ sơ công việc (chấm công, đơn từ, việc được giao, hợp đồng, tin trong kênh công ty) được công ty giữ lại theo nghĩa vụ lao động, kế toán, và hiển thị là "Người dùng đã xoá".'),
+        li('Phản đối, hạn chế xử lý: liên hệ quản trị viên công ty hoặc nhà vận hành nền tảng.'),
+        p('Chính sách tham chiếu Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân.'),
+      ],
+    );
+  },
+);
 
-/// Trang của tài khoản chưa thuộc công ty nào (renderPersonal của web): Bắt đầu · Tìm việc · Gói cá nhân · Tài khoản.
+/// Trang của tài khoản chưa thuộc công ty nào (renderPersonal của web, .pshell): Bắt đầu · Tìm việc · Gói cá nhân · Tài khoản.
 /// Chủ nền tảng không thuộc công ty (PLAT_ONLY): Quản lý nền tảng · Tài khoản.
 class PersonalShell extends StatefulWidget {
   const PersonalShell(this.store, {super.key});
@@ -269,13 +280,13 @@ class _PersonalShellState extends State<PersonalShell> {
 
   bool get _platOnly => s.me['isPlatformAdmin'] == true;
 
-  List<(String, String, IconData, bool)> get _tabs => _platOnly
-      ? [('platform', 'Quản lý nền tảng', Icons.public, false), ('account', 'Tài khoản', Icons.person_outline, false)]
+  List<(String, String, String, bool)> get _tabs => _platOnly
+      ? [('platform', 'Quản lý nền tảng', 'globe', false), ('account', 'Tài khoản', 'user', false)]
       : [
-          ('start', 'Bắt đầu', Icons.home_outlined, false),
-          if (s.features['jobs'] == true) ('jobs', 'Tìm việc', Icons.work_outline, true),
-          if (s.features['plans'] == true) ('plan', 'Gói cá nhân', Icons.workspace_premium_outlined, false),
-          ('account', 'Tài khoản', Icons.person_outline, false),
+          ('start', 'Bắt đầu', 'home', false),
+          if (s.features['jobs'] == true) ('jobs', 'Tìm việc', 'briefcase', true),
+          if (s.features['plans'] == true) ('plan', 'Gói cá nhân', 'plan', false),
+          ('account', 'Tài khoản', 'user', false),
         ];
 
   @override
@@ -309,34 +320,12 @@ class _PersonalShellState extends State<PersonalShell> {
   }
 
   Widget _body() => switch (_tab) {
-    'jobs' => JobsPage(s),
+    'jobs' => JobsPage(s, inShell: false),
     'plan' => _PlanTab(s),
     'account' => SettingsPage(s),
     'platform' => PlatformPage(s),
     _ => _StartTab(s, key: ValueKey(_startKey), onJoin: _join, onJobs: () => setState(() => _tab = 'jobs')),
   };
-
-  Widget _tabButton((String, String, IconData, bool) t) {
-    final n = context.neo;
-    final on = _tab == t.$1;
-    return Material(
-      color: on ? n.acc.withValues(alpha: .18) : Colors.transparent,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => setState(() => _tab = t.$1),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(t.$3, size: 18, color: on ? n.acct : n.mut),
-            const SizedBox(width: 6),
-            Text(t.$2, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: on ? n.acct : n.mut)),
-            if (t.$4) ...[const SizedBox(width: 6), const HrChip('Beta', tone: 'warn')],
-          ]),
-        ),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -345,59 +334,113 @@ class _PersonalShellState extends State<PersonalShell> {
     final tabs = _tabs;
     if (!tabs.any((t) => t.$1 == _tab)) _tab = tabs.first.$1;
     return LayoutBuilder(builder: (context, c) {
-      final wide = c.maxWidth >= 760;
+      final phone = c.maxWidth <= 760;
+      // .pbrand: bex-icon 28 bo 8, "Neo" 800 + "Business" 500, cỡ 17
       final brand = Row(mainAxisSize: MainAxisSize.min, children: [
-        ClipRRect(borderRadius: BorderRadius.circular(7), child: Image.asset('assets/icon.png', width: 28, height: 28)),
+        ClipRRect(borderRadius: BorderRadius.circular(8), child: SvgPicture.asset('assets/brand/bex-icon.svg', width: 28, height: 28)),
         const SizedBox(width: 8),
-        const Wordmark(size: 18),
+        Flexible(
+          child: Text.rich(
+            const TextSpan(children: [TextSpan(text: 'Neo'), TextSpan(text: 'Business', style: TextStyle(fontWeight: FontWeight.w500))]),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: n.tx),
+          ),
+        ),
       ]);
-      final themeBtn = IconButton(
-        tooltip: dark ? 'Giao diện sáng' : 'Giao diện tối',
-        onPressed: () => s.toggleTheme(dark),
-        icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, color: n.mut),
-      );
+      final nav = Wrap(spacing: 4, runSpacing: 4, children: [
+        for (final t in tabs) _PTab(t.$2, t.$3, beta: t.$4, on: _tab == t.$1, onTap: () => setState(() => _tab = t.$1)),
+      ]);
+      final btns = [
+        // chỉ có trong app: điện thoại xác nhận cho máy tính đăng nhập bằng mã QR
+        Btn(null, icon: 'qr', iconSize: 18, square: true, tip: 'Xác nhận đăng nhập bằng mã QR', onTap: () => askQrApprove(context, s)),
+        SizedBox(width: phone ? 8 : 14),
+        Btn(null, icon: dark ? 'sun' : 'moon', iconSize: 18, square: true, tip: 'Đổi chế độ sáng / tối', onTap: () => s.toggleTheme(dark)),
+        SizedBox(width: phone ? 8 : 14),
+        Btn('Đăng xuất', icon: 'logout', iconSize: 15, small: true, onTap: s.logout),
+      ];
+      // .ptop: nền --rail, viền dưới, đệm 10 clamp(12px, 3vw, 28px); hẹp thì các thẻ xuống dòng dưới
       final top = Container(
-        padding: EdgeInsets.symmetric(horizontal: wide ? 24 : 12, vertical: 8),
+        padding: EdgeInsets.symmetric(horizontal: (c.maxWidth * .03).clamp(12, 28), vertical: 10),
         decoration: BoxDecoration(color: n.rail, border: Border(bottom: BorderSide(color: n.line))),
-        child: Row(children: [
-          if (wide) ...[
-            brand,
-            const SizedBox(width: 14),
-            Expanded(child: Wrap(spacing: 4, runSpacing: 4, children: [for (final t in tabs) _tabButton(t)])),
-          ] else
-            Expanded(child: Align(alignment: Alignment.centerLeft, child: FittedBox(fit: BoxFit.scaleDown, child: brand))),
-          IconButton(tooltip: 'Xác nhận đăng nhập bằng mã QR', onPressed: () => askQrApprove(context, s), icon: Icon(Icons.qr_code_2, color: n.mut)),
-          themeBtn,
-          wide
-              ? OutlinedButton.icon(onPressed: s.logout, icon: const Icon(Icons.logout, size: 15), label: const Text('Đăng xuất'))
-              : IconButton(tooltip: 'Đăng xuất', onPressed: s.logout, icon: Icon(Icons.logout, color: n.mut)),
-        ]),
+        child: phone
+            ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [Expanded(child: brand), ...btns]),
+                const SizedBox(height: 10),
+                nav,
+              ])
+            : Row(children: [
+                brand,
+                const SizedBox(width: 14),
+                Expanded(child: Align(alignment: Alignment.centerLeft, child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: nav))),
+                const SizedBox(width: 14),
+                ...btns,
+              ]),
       );
-      return Scaffold(
-        body: SafeArea(child: Column(children: [top, Expanded(child: _body())])),
-        bottomNavigationBar: wide
-            ? null
-            : NavigationBar(
-                selectedIndex: tabs.indexWhere((t) => t.$1 == _tab),
-                onDestinationSelected: (i) => setState(() => _tab = tabs[i].$1),
-                destinations: [for (final t in tabs) NavigationDestination(icon: Icon(t.$3), label: t.$2)],
-              ),
-      );
+      return Scaffold(body: SafeArea(child: Column(children: [top, Expanded(child: _body())])));
     });
   }
 }
 
-/// Khung trang giữa, rộng tối đa như .page-inner của web.
-Widget _page(List<Widget> children) => LayoutBuilder(
-  builder: (context, c) => SingleChildScrollView(
-    padding: EdgeInsets.symmetric(horizontal: c.maxWidth >= 760 ? 28 : 14, vertical: 22),
-    child: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 980),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+/// .ptab: cao 36, đệm 0 12, bo 10, biểu tượng 18, chữ 14/600 --mut; đang chọn nền đỏ 18% chữ --acct; rê chuột nền --card2.
+class _PTab extends StatefulWidget {
+  const _PTab(this.label, this.icon, {required this.on, required this.onTap, this.beta = false});
+  final String label, icon;
+  final bool on, beta;
+  final VoidCallback onTap;
+  @override
+  State<_PTab> createState() => _PTabState();
+}
+
+class _PTabState extends State<_PTab> {
+  bool _hover = false;
+  @override
+  Widget build(BuildContext context) {
+    final n = context.neo;
+    final w = widget;
+    final fg = w.on ? n.acct : _hover ? n.tx : n.mut;
+    return Semantics(
+      button: true,
+      selected: w.on,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onTap: w.onTap,
+          child: Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(color: w.on ? n.accSoft() : _hover ? n.card2 : Colors.transparent, borderRadius: BorderRadius.circular(10)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              NeoIcon(w.icon, size: 18, color: fg),
+              const SizedBox(width: 6),
+              Text(w.label, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: fg)),
+              if (w.beta) const BetaTag(),
+            ]),
+          ),
+        ),
       ),
-    ),
-  ),
+    );
+  }
+}
+
+/// .pmain .page-inner: rộng tối đa 1440 giữa trang, đệm 24 clamp(14px, 3vw, 28px) 40.
+Widget _page(List<Widget> children, {double gap = 16}) => LayoutBuilder(
+  builder: (context, c) {
+    final x = (c.maxWidth * .03).clamp(14.0, 28.0);
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(x, 24, x, 40),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1440),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final (i, w) in children.indexed) ...[if (i > 0) SizedBox(height: gap), w],
+          ]),
+        ),
+      ),
+    );
+  },
 );
 
 class _StartTab extends StatefulWidget {
@@ -453,65 +496,94 @@ class _StartTabState extends State<_StartTab> {
   Widget build(BuildContext context) {
     final n = context.neo;
     final biz = s.state['signupBusiness'] == true;
+    final muted = TextStyle(color: n.mut, fontSize: 15, height: 1.35);
+    const b = TextStyle(fontWeight: FontWeight.w700);
     const st = {'pending': ('Chờ duyệt', 'warn'), 'approved': ('Đã nhận', 'good'), 'rejected': ('Bị từ chối', 'bad'), 'cancelled': ('Đã huỷ', '')};
-    final join = hrPanel(context, title: 'Tham gia công ty', icon: Icons.groups_outlined, children: [
-      Text('Nhân sự công ty gửi cho bạn link hoặc mã QR. Dán link mời vào đây để gửi yêu cầu tham gia.', style: TextStyle(color: n.mut)),
+    final join = WPanel(title: 'Tham gia công ty', icon: 'users', titleGap: 4, children: [
+      Text.rich(
+        const TextSpan(children: [
+          TextSpan(text: 'Nhân sự công ty gửi cho bạn '),
+          TextSpan(text: 'link', style: b),
+          TextSpan(text: ' hoặc '),
+          TextSpan(text: 'mã QR', style: b),
+          TextSpan(text: '. Mở link (hoặc quét mã) là xong; nếu được gửi chữ thì dán vào đây.'),
+        ]),
+        style: muted,
+      ),
       const SizedBox(height: 12),
       Row(children: [
         Expanded(
           child: TextField(
             controller: _code,
-            decoration: const InputDecoration(hintText: 'Dán link mời, ví dụ https://bexbusiness.xyz/join/Ab3dE9'),
+            style: const TextStyle(fontSize: 16),
+            decoration: const InputDecoration(hintText: 'Dán link mời, ví dụ https://bexbusiness.xyz/join/Ab3dE9', contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10)),
             onSubmitted: (_) => _go(),
           ),
         ),
         const SizedBox(width: 8),
-        FilledButton(onPressed: _go, child: const Text('Tiếp tục')),
+        Btn.primary('Tiếp tục', onTap: _go),
       ]),
     ]);
-    final mk = hrPanel(context, title: 'Lập công ty của bạn', icon: Icons.business_outlined, children: [
-      Text('Bạn là chủ doanh nghiệp? Tạo công ty rồi gửi link mời cho nhân viên.', style: TextStyle(color: n.mut)),
+    final mk = WPanel(title: 'Lập công ty của bạn', icon: 'building', titleGap: 4, children: [
+      Text('Bạn là chủ doanh nghiệp? Tạo công ty rồi gửi link mời cho nhân viên.', style: muted),
       const SizedBox(height: 12),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: OutlinedButton.icon(onPressed: () => showDialog(context: context, builder: (_) => _MakeCompany(s)), icon: const Icon(Icons.add, size: 16), label: const Text('Tạo công ty')),
-      ),
+      Align(alignment: Alignment.centerLeft, child: Btn('Tạo công ty', icon: 'plus', onTap: () => showWebModal(context, builder: (_) => _MakeCompany(s)))),
     ]);
     return LayoutBuilder(builder: (context, c) {
-      final two = c.maxWidth >= 820 && biz;
+      final two = c.maxWidth > 820;
       return _page([
-        Text('Chào ${s.me['name'] ?? ''}!', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 4),
-        Text('Bạn đang dùng tài khoản cá nhân. Vào công ty bằng link mời${biz ? ', hoặc lập công ty của riêng bạn' : ''}.', style: TextStyle(color: n.mut)),
-        const SizedBox(height: 18),
+        // .phello
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Chào ${s.me['name'] ?? ''}!', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700, height: 1.2)),
+          const SizedBox(height: 4),
+          Text.rich(
+            TextSpan(children: [
+              const TextSpan(text: 'Bạn đang dùng '),
+              const TextSpan(text: 'tài khoản cá nhân', style: b),
+              TextSpan(text: '. Vào công ty bằng link mời${biz ? ', hoặc lập công ty của riêng bạn' : ''}.'),
+            ]),
+            style: muted,
+          ),
+        ]),
+        // .pgrid: hai cột bằng nhau (≤820px: một cột)
         if (two)
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: join), const SizedBox(width: 16), Expanded(child: mk)])
+          IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(child: join), const SizedBox(width: 16), Expanded(child: biz ? mk : const SizedBox())]),
+          )
         else ...[join, if (biz) mk],
         if (_reqs.isNotEmpty)
-          hrPanel(context, title: 'Yêu cầu tham gia của bạn', children: [
-            for (final r in _reqs)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
+          WPanel(title: 'Yêu cầu tham gia của bạn', titleGap: 4, children: [
+            for (final (i, r) in _reqs.indexed)
+              // .jrow: đệm 10 0, gạch ngăn giữa các dòng
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(border: i > 0 ? Border(top: BorderSide(color: n.line)) : null),
                 child: Row(children: [
                   coFace(s, (r['company'] ?? {}) as Map, 36),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('${(r['company'] as Map?)?['name'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Text('Gửi ${hrWhen((r['createdAt'] ?? 0) as int)}${'${r['decideNote'] ?? ''}'.isNotEmpty ? ' · ${r['decideNote']}' : ''}', style: TextStyle(color: n.mut, fontSize: 12)),
+                      Text('Gửi ${hrWhen((r['createdAt'] ?? 0) as int)}${'${r['decideNote'] ?? ''}'.isNotEmpty ? ' · ${r['decideNote']}' : ''}', style: TextStyle(color: n.mut, fontSize: 13)),
                     ]),
                   ),
-                  const SizedBox(width: 8),
-                  HrChip(st[r['status']]?.$1 ?? '${r['status']}', tone: st[r['status']]?.$2 ?? ''),
-                  if (r['status'] == 'pending') ...[const SizedBox(width: 8), OutlinedButton(onPressed: () => _cancel(r), child: const Text('Huỷ'))],
+                  const SizedBox(width: 12),
+                  WChip(st[r['status']]?.$1 ?? '${r['status']}', tone: st[r['status']]?.$2),
+                  if (r['status'] == 'pending') ...[const SizedBox(width: 12), Btn('Huỷ', small: true, onTap: () => _cancel(r))],
                 ]),
               ),
           ]),
         if (s.features['jobs'] == true)
-          hrPanel(context, title: 'Đang tìm việc?', icon: Icons.work_outline, children: [
-            Text('Xem các công ty đang tuyển nhân viên, cộng tác viên trên NeoBusiness.', style: TextStyle(color: n.mut)),
+          WPanel(title: 'Đang tìm việc?', icon: 'briefcase', titleGap: 4, children: [
+            Text('Xem các công ty đang tuyển nhân viên, cộng tác viên trên NeoBusiness.', style: muted),
             const SizedBox(height: 12),
-            Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: widget.onJobs, child: const Text('Mở Tìm việc (Beta)'))),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton(
+                onPressed: widget.onJobs,
+                child: const Row(mainAxisSize: MainAxisSize.min, children: [Text('Mở Tìm việc'), BetaTag()]),
+              ),
+            ),
           ]),
       ]);
     });
@@ -559,34 +631,46 @@ class _MakeCompanyState extends State<_MakeCompany> {
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    return AlertDialog(
-      title: const Text('Tạo công ty'),
-      content: SizedBox(
-        width: 420,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          TextField(controller: _name, autofocus: true, maxLength: 80, decoration: const InputDecoration(labelText: 'Tên công ty', counterText: '')),
-          const SizedBox(height: 12),
+    return ModalBody(
+      title: 'Tạo công ty',
+      icon: 'building',
+      children: [
+        webField(
+          context,
+          'Tên công ty',
+          TextField(
+            controller: _name,
+            autofocus: true,
+            maxLength: 80,
+            style: const TextStyle(fontSize: 16),
+            decoration: const InputDecoration(counterText: '', contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10)),
+          ),
+        ),
+        webField(
+          context,
+          'Chức vụ của bạn',
+          top: 12,
           DropdownButtonFormField<String>(
             initialValue: _pos,
             isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Chức vụ của bạn'),
+            style: TextStyle(fontSize: 16, color: n.tx, fontFamily: 'BeVietnamPro'),
+            icon: NeoIcon('chevD', size: 16, color: n.mut),
+            decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 11)),
             items: [for (final k in leadPositions) DropdownMenuItem(value: k, child: Text(positions[k]!))],
             onChanged: (v) => setState(() => _pos = v ?? _pos),
           ),
-          const SizedBox(height: 10),
-          Text('Bạn là quản trị viên của công ty mới. Gói Miễn phí, tối đa 10 người.', style: TextStyle(color: n.mut, fontSize: 13)),
-          if (_err != null) ...[const SizedBox(height: 8), Text(_err!, style: TextStyle(color: n.bad))],
-        ]),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Huỷ')),
-        FilledButton(onPressed: _busy ? null : _go, child: const Text('Tạo công ty')),
+        ),
+        const SizedBox(height: 12),
+        Text('Bạn là quản trị viên của công ty mới. Gói Miễn phí, tối đa 10 người.', style: TextStyle(color: n.mut, fontSize: 13)),
+        if (_err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_err!, style: TextStyle(color: n.bad, fontSize: 14, fontWeight: FontWeight.w600))),
+        const SizedBox(height: 12),
+        Btn.primary('Tạo công ty', block: true, onTap: _busy ? null : _go),
       ],
     );
   }
 }
 
-/// Gói cá nhân (renderPersonalPlan của web), đọc /api/public/info.
+/// Gói cá nhân (renderPersonalPlan của web: .plans2.pplans, thẻ .pcard), đọc /api/public/info.
 class _PlanTab extends StatefulWidget {
   const _PlanTab(this.s);
   final Store s;
@@ -605,69 +689,35 @@ class _PlanTabState extends State<_PlanTab> {
     }).catchError((_) {});
   }
 
-  String _vnd(num v) {
-    final s = v.round().toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '.');
-    return '$s đ';
-  }
-
-  Widget _card(String k, Map p) {
-    final n = context.neo;
-    final plus = k == 'plus';
-    final price = (p['price'] ?? 0) as num;
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 380),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: n.side, borderRadius: BorderRadius.circular(16), border: Border.all(color: plus ? n.acc : n.line)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(gradient: LinearGradient(colors: plus ? const [Color(0xFFD0313A), Color(0xFFF0A35E)] : const [Color(0xFF64748B), Color(0xFF94A3B8)])),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Icon(plus ? Icons.auto_awesome : Icons.person_outline, color: Colors.white, size: 26),
-              const Spacer(),
-              Text(plus ? 'Sắp mở bán' : 'Đang dùng', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)),
-            ]),
-            const SizedBox(height: 10),
-            Text('${p['name']}', style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
-            Text(plus ? 'Quyền lợi dự kiến' : 'Miễn phí mãi mãi', style: const TextStyle(color: Colors.white70)),
-          ]),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text.rich(TextSpan(children: [
-              TextSpan(text: price > 0 ? _vnd(price) : '0 đ', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-              if (price > 0) TextSpan(text: '/tháng', style: TextStyle(color: n.mut)),
-            ])),
-            const SizedBox(height: 10),
-            for (final f in (p['features'] ?? []) as List)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Icon(Icons.check, size: 16, color: n.good),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text('$f')),
-                ]),
-              ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(onPressed: null, icon: Icon(plus ? Icons.schedule : Icons.check, size: 16), label: Text(plus ? 'Sắp mở bán' : 'Gói hiện tại')),
-            ),
-          ]),
-        ),
-      ]),
-    );
-  }
-
   @override
-  Widget build(BuildContext context) => _page([
-    const Text('Gói cá nhân', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
-    const SizedBox(height: 4),
-    Text('Dành cho tài khoản cá nhân. Gói của công ty do công ty trả, không ảnh hưởng gói cá nhân.', style: TextStyle(color: context.neo.mut)),
-    const SizedBox(height: 18),
-    if (_plans.isEmpty) const Center(child: CircularProgressIndicator()),
-    Wrap(spacing: 16, runSpacing: 16, children: [for (final e in _plans.entries) _card('${e.key}', e.value as Map)]),
+  Widget build(BuildContext context) => _page(gap: 0, [
+    // h1 mặc định (30px) cách 4 + gap 18; p cách 18 + gap 18
+    const Text('Gói cá nhân', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, height: 1.15)),
+    const SizedBox(height: 22),
+    Text('Dành cho tài khoản cá nhân. Gói của công ty do công ty trả, không ảnh hưởng gói cá nhân.', style: TextStyle(color: context.neo.mut, fontSize: 15)),
+    const SizedBox(height: 36),
+    // grid-template-columns: repeat(auto-fill, minmax(260px, 320px)), cách 16
+    LayoutBuilder(builder: (context, c) {
+      final cols = ((c.maxWidth + 16) / (260 + 16)).floor().clamp(1, 99);
+      final w = ((c.maxWidth - 16 * (cols - 1)) / cols).clamp(0.0, 320.0);
+      return Wrap(spacing: 16, runSpacing: 16, children: [
+        for (final e in _plans.entries)
+          SizedBox(
+            width: c.maxWidth < 260 ? c.maxWidth : w,
+            child: IntrinsicHeight(
+              child: PlanCard(
+              name: '${(e.value as Map)['name']}',
+              icon: e.key == 'plus' ? 'sparkle' : 'user',
+              tag: e.key == 'plus' ? 'Sắp mở bán' : 'Đang dùng',
+              limit: e.key == 'plus' ? 'Quyền lợi dự kiến' : 'Miễn phí mãi mãi',
+              colors: e.key == 'plus' ? const (Color(0xFFD0313A), Color(0xFFF0A35E)) : const (Color(0xFF64748B), Color(0xFF94A3B8)),
+              price: ((e.value as Map)['price'] ?? 0) as num,
+              features: [for (final f in ((e.value as Map)['features'] ?? []) as List) '$f'],
+              footer: e.key == 'plus' ? const CurBtn('Sắp mở bán', soon: true) : const CurBtn('Gói hiện tại'),
+              ),
+            ),
+          ),
+      ]);
+    }),
   ]);
 }

@@ -7,6 +7,10 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import '../store.dart';
 import '../theme.dart';
+import 'common.dart';
+import 'daily_kit.dart';
+import 'icons.dart';
+import 'jobs.dart' show HrHeader, hrIcon, hrSeg, hrToast;
 import 'requests.dart' show fmtDay, fnum, monthName, shiftMonth, thousands, vnDay, vnd;
 
 // ---------------------------------------------------------------- phần dùng chung cho Thu chi, Hợp đồng, Dashboard (giống web)
@@ -33,7 +37,6 @@ final moneyFormatter = TextInputFormatter.withFunction((_, v) {
   );
 });
 
-const warnColor = Color(0xFFF5B84A);
 
 /// Màu hai dãy số của biểu đồ (--s1 thu / --s2 chi), theo sáng / tối.
 Color seriesColor(BuildContext context, int i) {
@@ -41,7 +44,7 @@ Color seriesColor(BuildContext context, int i) {
   return i == 0 ? (dark ? const Color(0xFF3987E5) : const Color(0xFF2A78D6)) : (dark ? const Color(0xFFD95926) : const Color(0xFFEB6834));
 }
 
-void bizToast(BuildContext context, String m) => ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(m)));
+void bizToast(BuildContext context, String m) => hrToast(context, m);
 
 /// Lưu CSV (UTF-8 có BOM để Excel đọc đúng dấu), giống nút tải của web.
 Future<void> saveCsv(BuildContext context, String name, List<List<Object?>> rows) async {
@@ -55,62 +58,31 @@ Future<void> saveCsv(BuildContext context, String name, List<List<Object?>> rows
   }
 }
 
-/// Đầu trang: biểu tượng, tiêu đề, dòng mô tả, nút bên phải.
+/// Đầu trang header.top (xem HrHeader): biểu tượng, tiêu đề, dòng mô tả, nút bên phải, nút sáng/tối.
 class BizHeader extends StatelessWidget {
-  const BizHeader(this.icon, this.title, this.sub, {super.key, this.action});
-  final IconData icon;
+  const BizHeader(this.icon, this.title, this.sub, {super.key, this.action, this.store});
+  final Object icon; // tên biểu tượng web hoặc IconData
   final String title, sub;
   final Widget? action;
+  final Store? store;
   @override
-  Widget build(BuildContext context) {
-    final n = context.neo;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(color: n.acc.withValues(alpha: .14), borderRadius: BorderRadius.circular(12)),
-            child: Icon(icon, size: 20, color: n.acct),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Semantics(
-                  header: true,
-                  child: Text(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                ),
-                Text(
-                  sub,
-                  style: TextStyle(color: n.mut, fontSize: 13),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          if (action != null) ...[const SizedBox(width: 8), action!],
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => HrHeader(icon, title, sub, pad: 24, store: store, actions: [?action]);
 }
 
-/// Khung trắng bo góc như .panel của web.
+/// Khung .panel của web (đệm 20, bo 14; h2 [titleSize] cách nội dung [titleGap]).
 class BizPanel extends StatelessWidget {
-  const BizPanel({super.key, this.title, this.icon, this.extra, required this.child});
+  const BizPanel({super.key, this.title, this.icon, this.extra, required this.child, this.titleSize = 17, this.titleGap = 4, this.trailing});
   final String? title;
-  final IconData? icon;
+  final Object? icon;
   final String? extra; // chữ nhỏ mờ sau tiêu đề
   final Widget child;
+  final double titleSize, titleGap;
+  final Widget? trailing;
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: n.card,
         borderRadius: BorderRadius.circular(14),
@@ -122,27 +94,30 @@ class BizPanel extends StatelessWidget {
         children: [
           if (title != null)
             Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Semantics(
-                header: true,
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      if (icon != null)
-                        WidgetSpan(
-                          alignment: PlaceholderAlignment.middle,
-                          child: Padding(padding: const EdgeInsets.only(right: 6), child: Icon(icon, size: 18)),
-                        ),
-                      TextSpan(text: title),
-                      if (extra != null)
+              padding: EdgeInsets.only(bottom: titleGap),
+              child: Row(
+                children: [
+                  if (icon != null) ...[hrIcon(icon, 18, n.tx), const SizedBox(width: 6)],
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text.rich(
                         TextSpan(
-                          text: ' · $extra',
-                          style: TextStyle(color: n.faint, fontSize: 13, fontWeight: FontWeight.w500),
+                          children: [
+                            TextSpan(text: title),
+                            if (extra != null)
+                              TextSpan(
+                                text: ' · $extra',
+                                style: TextStyle(color: n.faint, fontSize: 13, fontWeight: FontWeight.w500),
+                              ),
+                          ],
                         ),
-                    ],
+                        style: TextStyle(fontSize: titleSize, fontWeight: FontWeight.w700, color: n.tx, height: 1.3),
+                      ),
+                    ),
                   ),
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                ),
+                  ?trailing,
+                ],
               ),
             ),
           child,
@@ -152,13 +127,14 @@ class BizPanel extends StatelessWidget {
   }
 }
 
-/// Ô số liệu (.kpi).
+/// Ô số liệu .kpi: nhãn 13/600, số 26/800 (sổ thu chi nhỏ hơn: [valueSize]), dòng phụ 12 --faint.
 class KpiTile extends StatelessWidget {
-  const KpiTile(this.label, this.value, {super.key, this.sub, this.color, this.subWidget});
+  const KpiTile(this.label, this.value, {super.key, this.sub, this.color, this.subWidget, this.valueSize = 26});
   final String label, value;
   final String? sub;
   final Color? color;
   final Widget? subWidget;
+  final double valueSize;
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
@@ -179,29 +155,29 @@ class KpiTile extends StatelessWidget {
             style: TextStyle(color: n.mut, fontSize: 13, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: color, fontFeatures: const [FontFeature.tabularFigures()]),
-            ),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: valueSize, fontWeight: FontWeight.w800, color: color ?? n.tx, height: 1.25, fontFeatures: const [FontFeature.tabularFigures()]),
           ),
-          const SizedBox(height: 4),
-          SizedBox(
-            height: 20,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child:
-                  subWidget ??
-                  Text(
-                    sub ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: n.faint),
-                  ),
+          if (sub != null || subWidget != null) ...[
+            const SizedBox(height: 4),
+            SizedBox(
+              height: 16,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child:
+                    subWidget ??
+                    Text(
+                      sub ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: n.faint),
+                    ),
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -225,23 +201,26 @@ Widget bizGrid(List<Widget> items, int cols, {double gap = 12}) => Column(
   ],
 );
 
-/// Nhãn nhỏ có màu (.st / .chip).
+/// Số cột .kpis: 4 cột, cửa sổ ≤ 1200px còn 2 (theo @media của web).
+int kpiCols(BuildContext c) => MediaQuery.sizeOf(c).width > 1200 ? 4 : 2;
+
+/// Nhãn nhỏ có màu .st (Thu / Chi): đệm 2 7, bo 6, chữ 11/700.
 class StChip extends StatelessWidget {
   const StChip(this.text, this.color, {super.key, this.icon});
   final String text;
   final Color color;
-  final IconData? icon;
+  final Object? icon;
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(color: color.withValues(alpha: .15), borderRadius: BorderRadius.circular(8)),
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+    decoration: BoxDecoration(color: color.withValues(alpha: .14), borderRadius: BorderRadius.circular(6)),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (icon != null) ...[Icon(icon, size: 12, color: color), const SizedBox(width: 4)],
+        if (icon != null) ...[hrIcon(icon, 12, color), const SizedBox(width: 3)],
         Text(
           text,
-          style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700),
+          style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700, height: 1.35),
         ),
       ],
     ),
@@ -277,18 +256,14 @@ class _SureTapState extends State<SureTap> {
   Widget build(BuildContext context) => widget.builder(_sure, _busy ? null : _tap);
 }
 
-Widget trashButton(BuildContext context, {required String hint, required String label, required Future<void> Function() onConfirm, double size = 16}) => SureTap(
+/// .ib thùng rác (bấm lần đầu thành .sure đỏ). [box]: cỡ nút (32, .ib.xs 24).
+Widget trashButton(BuildContext context, {required String hint, required String label, required Future<void> Function() onConfirm, double size = 16, double box = 32}) => SureTap(
   hint: hint,
   onConfirm: onConfirm,
-  builder: (sure, tap) => IconButton(
-    tooltip: label,
-    visualDensity: VisualDensity.compact,
-    onPressed: tap,
-    icon: Icon(Icons.delete_outline, size: size, color: sure ? context.neo.bad : context.neo.faint),
-  ),
+  builder: (sure, tap) => Ib('trash', tip: label, onTap: tap, size: box, iconSize: size, bg: sure ? context.neo.bad : null, color: sure ? Colors.white : null, hoverColor: sure ? Colors.white : null),
 );
 
-/// Ô chọn ngày yyyy-mm-dd (có thể bỏ trống nếu [clearable]).
+/// Ô chọn ngày kiểu label.fl > input[type=date] (cao 42, chữ 15); [clearable]: có nút bỏ ngày.
 class DayField extends StatelessWidget {
   const DayField(this.label, this.value, this.onChanged, {super.key, this.clearable = false});
   final String label;
@@ -297,33 +272,70 @@ class DayField extends StatelessWidget {
   final bool clearable;
   @override
   Widget build(BuildContext context) {
+    final n = context.neo;
     final v = value;
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: () async {
-        final now = DateTime.now();
-        final init = v != null ? DateTime.parse(v) : now;
-        final d = await showDatePicker(context: context, initialDate: init, firstDate: DateTime(2000), lastDate: DateTime(now.year + 20));
-        if (d != null) onChanged('${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}');
-      },
-      child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          suffixIcon: clearable && v != null
-              ? IconButton(tooltip: 'Bỏ ngày', icon: const Icon(Icons.close, size: 18), onPressed: () => onChanged(null))
-              : const Icon(Icons.calendar_today_outlined, size: 18),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: n.mut)),
+        const SizedBox(height: 7),
+        MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: () async {
+              final now = DateTime.now();
+              final init = v != null ? DateTime.parse(v) : now;
+              final d = await showDatePicker(context: context, initialDate: init, firstDate: DateTime(2000), lastDate: DateTime(now.year + 20));
+              if (d != null) onChanged('${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}');
+            },
+            child: Container(
+              height: 42,
+              padding: const EdgeInsets.only(left: 12, right: 10),
+              decoration: BoxDecoration(color: n.bg, borderRadius: BorderRadius.circular(10), border: Border.all(color: n.line)),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      v == null ? 'dd/mm/yyyy' : '${v.substring(8, 10)}/${v.substring(5, 7)}/${v.substring(0, 4)}',
+                      style: TextStyle(fontSize: 15, color: v == null ? n.faint : n.tx),
+                    ),
+                  ),
+                  if (clearable && v != null) Ib('x', tip: 'Bỏ ngày', size: 24, iconSize: 14, onTap: () => onChanged(null)),
+                  NeoIcon('calendar', size: 16, color: n.tx),
+                ],
+              ),
+            ),
+          ),
         ),
-        child: Text(v == null ? '—' : '${v.substring(8, 10)}/${v.substring(5, 7)}/${v.substring(0, 4)}'),
-      ),
+      ],
     );
   }
 }
 
-/// Một dòng sổ thu chi (.cashr): [ngày] · Thu/Chi · hạng mục + lý do · số tiền · nút xoá.
+/// Ô gõ kiểu label.fl > input (cao 42, chữ 15).
+Widget flField(BuildContext context, String label, TextEditingController c, {String? hint, List<TextInputFormatter>? fmt, TextInputType? kb, int lines = 1, int? max}) {
+  final n = context.neo;
+  return Fl(
+    label,
+    TextField(
+      controller: c,
+      keyboardType: kb,
+      minLines: lines,
+      maxLines: lines == 1 ? 1 : lines + 3,
+      inputFormatters: [...?fmt, if (max != null) LengthLimitingTextInputFormatter(max)],
+      style: TextStyle(fontSize: 15, color: n.tx),
+      decoration: flInput(context, hint: hint),
+    ),
+  );
+}
+
+/// Một dòng sổ thu chi .cashr: [ngày 76] · Thu/Chi · hạng mục + lý do · số tiền · nút xoá.
+/// [book]: kiểu trong sổ Thu chi (chữ 14, cột nhãn 44, nút 32).
 class CashRowTile extends StatelessWidget {
-  const CashRowTile(this.r, {super.key, this.showDay = false, this.onDelete, this.signed = true, this.sourceExcel = 'Excel'});
+  const CashRowTile(this.r, {super.key, this.showDay = false, this.onDelete, this.signed = true, this.sourceExcel = 'Excel', this.book = false});
   final Map r;
-  final bool showDay, signed;
+  final bool showDay, signed, book;
   final String sourceExcel;
   final Future<void> Function()? onDelete;
   @override
@@ -337,23 +349,29 @@ class CashRowTile extends StatelessWidget {
         : '';
     final reason = '${r['reason'] ?? ''}';
     final project = '${r['project'] ?? ''}';
+    final fs = book ? 14.0 : 13.0;
     return LayoutBuilder(
       builder: (context, box) {
         final dayCol = showDay && box.maxWidth >= 440; // màn hẹp: ngày lên dòng phụ thay vì một cột riêng
         final dayPre = showDay && !dayCol ? '${fmtDay(r['day'] as String)} · ' : '';
         return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: n.line.withValues(alpha: .5))),
           ),
           child: Row(
             children: [
-              if (dayCol)
+              if (dayCol) ...[
                 SizedBox(
-                  width: 72,
-                  child: Text(fmtDay(r['day'] as String), style: TextStyle(color: n.mut, fontSize: 13)),
+                  width: 76,
+                  child: Text(fmtDay(r['day'] as String), style: TextStyle(color: n.mut, fontSize: fs)),
                 ),
-              StChip(inn ? 'Thu' : 'Chi', inn ? n.good : n.bad),
+                const SizedBox(width: 10),
+              ],
+              SizedBox(
+                width: book ? 44 : 40,
+                child: Align(alignment: Alignment.centerLeft, child: FittedBox(fit: BoxFit.scaleDown, child: StChip(inn ? 'Thu' : 'Chi', inn ? n.good : n.bad))),
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -363,23 +381,27 @@ class CashRowTile extends StatelessWidget {
                       '${r['category']}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: fs, color: n.tx, height: 1.25),
                     ),
                     Text(
                       '$dayPre${reason.isEmpty ? '—' : reason}${project.isNotEmpty ? ' · $project' : ''}$src',
-                      maxLines: 2,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: n.mut, fontSize: 12),
+                      style: TextStyle(color: n.mut, fontSize: fs * .8333, height: 1.3),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               Text(
                 '${signed ? (inn ? '+' : '−') : ''}${vnd(r['amount'] as num)}',
-                style: TextStyle(fontWeight: FontWeight.w700, color: signed ? (inn ? n.good : n.bad) : null, fontFeatures: const [FontFeature.tabularFigures()]),
+                style: TextStyle(fontSize: fs, fontWeight: FontWeight.w700, color: signed ? (inn ? n.good : n.bad) : n.tx, fontFeatures: const [FontFeature.tabularFigures()]),
               ),
-              if (onDelete != null) trashButton(context, hint: 'Bấm lần nữa để xoá khoản này', label: 'Xoá khoản này', onConfirm: onDelete!) else if (showDay || signed) const SizedBox(width: 40),
+              const SizedBox(width: 10),
+              if (onDelete != null)
+                trashButton(context, hint: 'Bấm lần nữa để xoá khoản này', label: 'Xoá khoản này', onConfirm: onDelete!, box: book ? 32 : 24, size: book ? 16 : 13)
+              else
+                SizedBox(width: book ? 32 : 24),
             ],
           ),
         );
@@ -387,6 +409,14 @@ class CashRowTile extends StatelessWidget {
     );
   }
 }
+
+/// .cash-list: cao tối đa 70% cửa sổ, cuộn bên trong.
+Widget cashList(BuildContext context, List<Widget> rows) => ConstrainedBox(
+  constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .7),
+  child: SingleChildScrollView(
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows),
+  ),
+);
 
 /// Hạng mục gợi ý sẵn (giống web).
 const cashCats = {
@@ -425,11 +455,15 @@ class _SuggestFieldState extends State<SuggestField> {
     textEditingController: widget.controller,
     focusNode: _focus,
     optionsBuilder: (v) => widget.options.where((o) => o.toLowerCase().contains(v.text.toLowerCase()) && o != v.text),
-    fieldViewBuilder: (context, c, f, _) => TextField(
-      controller: c,
-      focusNode: f,
-      inputFormatters: [LengthLimitingTextInputFormatter(widget.maxLength)],
-      decoration: InputDecoration(labelText: widget.label),
+    fieldViewBuilder: (context, c, f, _) => Fl(
+      widget.label,
+      TextField(
+        controller: c,
+        focusNode: f,
+        style: TextStyle(fontSize: 15, color: context.neo.tx),
+        inputFormatters: [LengthLimitingTextInputFormatter(widget.maxLength)],
+        decoration: flInput(context),
+      ),
     ),
     optionsViewBuilder: (context, onSelected, opts) => Align(
       alignment: Alignment.topLeft,
@@ -548,85 +582,90 @@ class _CashPageState extends State<CashPage> {
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    final head = BizHeader(Icons.paid_outlined, 'Thu chi', 'Sổ thu chi của ${s.company['name'] ?? ''} · ghi lại mỗi khi có tiền vào hoặc tiền ra');
+    final head = BizHeader('coin', 'Thu chi', 'Sổ thu chi của ${s.company['name'] ?? ''} · ghi lại mỗi khi có tiền vào hoặc tiền ra', store: s);
+    final pad = attBodyPad(context);
     if (!_moneyOn) {
-      return ListView(
-        padding: const EdgeInsets.all(20),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           head,
-          BizPanel(
-            title: 'Đang tạm ẩn',
-            icon: Icons.lock_outline,
-            child: Text('Phần thu chi đang tạm ẩn trong đợt chạy thử.', style: TextStyle(color: n.mut)),
+          Expanded(
+            child: ListView(
+              padding: pad,
+              children: [
+                BizPanel(
+                  title: 'Đang tạm ẩn',
+                  icon: 'lock',
+                  child: Text('Phần thu chi đang tạm ẩn trong đợt chạy thử.', style: TextStyle(color: n.mut)),
+                ),
+              ],
+            ),
           ),
         ],
       );
     }
-    return LayoutBuilder(
-      builder: (context, c) {
-        final wide = c.maxWidth >= 900;
-        final rows = _rows, all = _all;
-        final body = <Widget>[
-          head,
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(tooltip: 'Tháng trước', onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left)),
-                  Text(monthName(_month), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                  IconButton(tooltip: 'Tháng sau', onPressed: () => _shift(1), icon: const Icon(Icons.chevron_right)),
-                ],
-              ),
-              OutlinedButton.icon(onPressed: rows == null || rows.isEmpty ? null : _csv, icon: const Icon(Icons.download, size: 16), label: const Text('Tải Excel (CSV)')),
-            ],
+    final vw = MediaQuery.sizeOf(context).width;
+    final rows = _rows, all = _all;
+    final month = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Ib('chevL', tip: 'Tháng trước', onTap: () => _shift(-1)),
+        const SizedBox(width: 8),
+        Flexible(child: Text(monthName(_month), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22.5, fontWeight: FontWeight.w700, color: n.tx))),
+        const SizedBox(width: 8),
+        Ib('chevR', tip: 'Tháng sau', onTap: () => _shift(1)),
+      ],
+    );
+    final csv = Btn('Tải Excel (CSV)', icon: 'download', iconSize: 15, small: true, onTap: rows == null || rows.isEmpty ? null : _csv);
+    final body = <Widget>[
+      // .row có flex-wrap: hẹp thì nút tải xuống dòng
+      vw <= 760 ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [month, const SizedBox(height: 8), csv]) : Row(children: [Flexible(child: month), const SizedBox(width: 8), const Spacer(), csv]),
+      const SizedBox(height: 14),
+    ];
+    if (_err != null) {
+      body.add(webEmpty(context, _err!));
+    } else if (rows == null || all == null) {
+      body.add(webEmpty(context, 'Đang tải…'));
+    } else {
+      final tin = sumKind(rows, 'in'), tout = sumKind(rows, 'out'), net = tin - tout, bal = sumKind(all, 'in') - sumKind(all, 'out');
+      final vs = (vw * .017).clamp(17.0, 24.0);
+      body.add(
+        bizGrid([
+          KpiTile('Thu trong tháng', vnd(tin), color: n.good, valueSize: vs),
+          KpiTile('Chi trong tháng', vnd(tout), color: n.bad, valueSize: vs),
+          KpiTile('Còn lại tháng này', vnd(net), color: net >= 0 ? n.good : n.bad, valueSize: vs),
+          KpiTile('Số dư đến cuối tháng', vnd(bal), color: bal >= 0 ? null : n.bad, valueSize: vs),
+        ], kpiCols(context)),
+      );
+      body.add(SizedBox(height: vw > 1100 ? 0 : 16)); // web: .att-cols sát ngay dưới .kpis
+      final form = _form(n, all);
+      final list = _list(n, rows);
+      body.add(
+        vw > 1100
+            ? LayoutBuilder(
+                builder: (context, c) => Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(width: ((c.maxWidth - 16) / 2).clamp(300.0, 420.0), child: form),
+                    const SizedBox(width: 16),
+                    Expanded(child: list),
+                  ],
+                ),
+              )
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [form, const SizedBox(height: 16), list]),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        head,
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(padding: pad, children: body),
           ),
-          const SizedBox(height: 12),
-        ];
-        if (_err != null) {
-          body.add(Text(_err!, style: TextStyle(color: n.bad)));
-        } else if (rows == null || all == null) {
-          body.add(
-            const Padding(
-              padding: EdgeInsets.all(40),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-          );
-        } else {
-          final tin = sumKind(rows, 'in'), tout = sumKind(rows, 'out'), net = tin - tout, bal = sumKind(all, 'in') - sumKind(all, 'out');
-          body.add(
-            bizGrid([
-              KpiTile('Thu trong tháng', vnd(tin), color: n.good),
-              KpiTile('Chi trong tháng', vnd(tout), color: n.bad),
-              KpiTile('Còn lại tháng này', vnd(net), color: net >= 0 ? n.good : n.bad),
-              KpiTile('Số dư đến cuối tháng', vnd(bal), color: bal >= 0 ? null : n.bad),
-            ], c.maxWidth >= 1000 ? 4 : 2),
-          );
-          body.add(const SizedBox(height: 16));
-          final form = _form(n, all);
-          final list = _list(n, rows);
-          body.add(
-            wide
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(width: 380, child: form),
-                      const SizedBox(width: 16),
-                      Expanded(child: list),
-                    ],
-                  )
-                : Column(children: [form, const SizedBox(height: 16), list]),
-          );
-        }
-        return RefreshIndicator(
-          onRefresh: _load,
-          child: ListView(padding: const EdgeInsets.all(20), children: body),
-        );
-      },
+        ),
+      ],
     );
   }
 
@@ -638,58 +677,33 @@ class _CashPageState extends State<CashPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SegmentedButton<String>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: 'in', label: Text('Tiền vào (thu)')),
-              ButtonSegment(value: 'out', label: Text('Tiền ra (chi)')),
-            ],
-            selected: {_kind},
-            onSelectionChanged: (v) => setState(() {
-              _kind = v.first;
+          hrSeg(
+            context,
+            const [('in', 'Tiền vào (thu)'), ('out', 'Tiền ra (chi)')],
+            _kind,
+            (v) => setState(() {
+              _kind = v;
               _cat = null;
             }),
+            expand: true,
           ),
           const SizedBox(height: 12),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _amount,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [moneyFormatter],
-                  decoration: const InputDecoration(labelText: 'Số tiền (₫)'),
-                ),
-              ),
+              Expanded(child: flField(context, 'Số tiền (₫)', _amount, kb: TextInputType.number, fmt: [moneyFormatter])),
               const SizedBox(width: 8),
               Expanded(child: DayField('Ngày', _day, (v) => setState(() => _day = v ?? _day))),
             ],
           ),
           const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            key: ValueKey(_kind),
-            initialValue: _cat,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Hạng mục'),
-            items: [
-              for (final c in cats)
-                DropdownMenuItem(
-                  value: c,
-                  child: Text(c, overflow: TextOverflow.ellipsis),
-                ),
-            ],
-            onChanged: (v) => setState(() => _cat = v),
-          ),
+          Fl('Hạng mục', FlSelect<String>(_cat!, [for (final c in cats) (c, c)], (v) => setState(() => _cat = v), key: ValueKey(_kind))),
           const SizedBox(height: 12),
-          TextField(
-            controller: _reason,
-            inputFormatters: [LengthLimitingTextInputFormatter(300)],
-            decoration: const InputDecoration(labelText: 'Ghi chú (trả cho ai, mua gì)'),
-          ),
+          flField(context, 'Ghi chú (trả cho ai, mua gì)', _reason, max: 300),
           const SizedBox(height: 12),
           SuggestField(_project, 'Dự án (không bắt buộc)', {...all.map((r) => '${r['project'] ?? ''}').where((p) => p.isNotEmpty)}.toList()),
           const SizedBox(height: 12),
-          FilledButton(onPressed: _busy ? null : _save, child: const Text('Ghi vào sổ')),
+          Btn('Ghi vào sổ', kind: BtnKind.primary, block: true, onTap: _busy ? null : _save),
           const SizedBox(height: 12),
           Text(
             'Mẹo: ghi ngay khi phát sinh, chụp hoá đơn / chứng từ cất vào Kho file. Cuối tháng so số dư với tài khoản ngân hàng và tiền mặt; lệch thì tìm khoản quên ghi.',
@@ -705,19 +719,22 @@ class _CashPageState extends State<CashPage> {
     return BizPanel(
       title: 'Các khoản trong tháng · ${rows.length}',
       child: rows.isEmpty
-          ? Text('Tháng này chưa ghi khoản nào.', style: TextStyle(color: n.mut))
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+          ? Padding(
+              padding: const EdgeInsets.symmetric(vertical: 11),
+              child: Text('Tháng này chưa ghi khoản nào.', style: TextStyle(color: n.mut)),
+            )
+          : cashList(
+              context,
+              [
                 for (final d in days) ...[
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
+                    padding: EdgeInsets.only(top: d == days.first ? 0 : 12, bottom: 6),
                     child: Text(
-                      fmtDay(d),
-                      style: TextStyle(fontWeight: FontWeight.w800, color: n.mut, fontSize: 13),
+                      fmtDay(d).toUpperCase(),
+                      style: TextStyle(fontWeight: FontWeight.w800, color: n.faint, fontSize: 11, letterSpacing: .66),
                     ),
                   ),
-                  for (final r in rows.where((r) => r['day'] == d)) CashRowTile(r, key: ValueKey(r['id']), sourceExcel: 'nhập Excel', onDelete: r['source'] == 'contract' ? null : () => _del(r)),
+                  for (final r in rows.where((r) => r['day'] == d)) CashRowTile(r, key: ValueKey(r['id']), book: true, sourceExcel: 'nhập Excel', onDelete: r['source'] == 'contract' ? null : () => _del(r)),
                 ],
               ],
             ),

@@ -8,15 +8,15 @@ import '../store.dart';
 import '../theme.dart';
 import 'chat.dart';
 import 'common.dart';
+import 'daily_kit.dart';
+import 'icons.dart';
 import 'home.dart' show PeoplePicker;
 import 'tasks.dart';
 
 // Nhãn, màu giống bản web (app.js: KINDS, UTAG, BADGE_FILL)
 const _kinds = {'meeting': ('Cuộc họp', Color(0xFF3D8BFF)), 'deadline': ('Hạn chót', Color(0xFFE5484D)), 'event': ('Sự kiện', Color(0xFFA35BF0)), 'training': ('Đào tạo', Color(0xFF14A38B)), 'holiday': ('Nghỉ lễ', Color(0xFFE0884F))};
-const _badgeFill = {'gold': Color(0xFFF5C400), 'blue': Color(0xFF1D9BF0), 'red': Color(0xFFE8192F), 'grey': Color(0xFF9CA6B4)};
 const _weekdays = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'];
 const _wdShort = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-const _warn = Color(0xFFE0884F);
 
 String _p2(int n) => n.toString().padLeft(2, '0');
 DateTime _ms(Object? v) => DateTime.fromMillisecondsSinceEpoch((v ?? 0) as int);
@@ -31,13 +31,13 @@ String firstName(String n) => n.trim().split(RegExp(r'\s+')).last;
 String shortTime(DateTime t) => _day(t) == _day(DateTime.now()) ? hhmm(t) : '${_p2(t.day)}/${_p2(t.month)}';
 String todayLabel(DateTime d) => '${_weekdays[d.weekday - 1]}, ${_p2(d.day)}/${_p2(d.month)}/${d.year}';
 
-/// Hạn của việc như web (dueLabel): "05/12 17:30 · quá hạn".
+/// Hạn của việc như web (dueLabel): "05-12 17:30 · quá hạn".
 String dueLabel(Task t) {
   final d = t.due;
   if (d == null) return 'Không có hạn';
   final days = (d.difference(DateTime.now()).inMinutes / 1440).ceil();
   final tail = ['done', 'cancelled'].contains(t.status) ? '' : t.overdue ? ' · quá hạn' : days <= 1 ? ' · sắp hết hạn' : '';
-  return '${_p2(d.day)}/${_p2(d.month)} ${hhmm(d)}$tail';
+  return '${_p2(d.day)}-${_p2(d.month)} ${hhmm(d)}$tail'; // toLocaleDateString('vi-VN', {day, month}) của Chromium cho "05-12"
 }
 
 /// Dữ liệu Trang chủ ngoài Store: /api/home, việc của tôi, cập nhật, lịch 2 tuần tới, phòng thoại; tự làm mới theo WebSocket.
@@ -223,19 +223,7 @@ class _HomePageState extends State<HomePage> {
     if (mounted) Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(body: SafeArea(child: ChatPane(s, showBack: true)))));
   }
 
-  void _openTask(int id) {
-    if (_wide) {
-      showDialog(
-        context: context,
-        builder: (c) => Dialog(
-          clipBehavior: Clip.antiAlias,
-          child: SizedBox(width: 560, height: MediaQuery.sizeOf(c).height * .85, child: TaskDetail(s, id, onClose: () => Navigator.pop(c))),
-        ),
-      );
-    } else {
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('Công việc')), body: TaskDetail(s, id))));
-    }
-  }
+  void _openTask(int id) => openTaskModal(context, s, id);
 
   Future<void> _newDm() async {
     final pick = await showDialog<int>(context: context, builder: (_) => PeoplePicker(s));
@@ -243,7 +231,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _openNews() {
-    showDialog(context: context, builder: (_) => _NewsDialog(f.updates ?? []));
+    showWebModal(context, builder: (_) => _NewsDialog(f.updates ?? []));
     f.markNewsSeen();
   }
 
@@ -261,65 +249,57 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: Listenable.merge([s, f]),
-      builder: (context, _) => LayoutBuilder(builder: (context, c) {
-        final n = context.neo;
-        final w = c.maxWidth;
-        final pad = w < 760 ? 14.0 : 28.0;
-        final inner = (w - pad * 2).clamp(0.0, 1760.0);
-        final cols = inner >= 1200 ? 3 : inner >= 1000 ? 2 : 1;
-        final panels = [
-          _mine(n),
-          _news(n),
-          _upcoming(n),
-          if (f.reminders.isNotEmpty) _reminders(n),
-          _announcements(n),
-          _voiceRooms(n),
-          _dms(n),
-          _online(n),
-        ];
-        final now = DateTime.now();
-        return RefreshIndicator(
-          onRefresh: () => Future.wait([f.loadAll(), s.loadDms()]),
-          child: ListView(padding: EdgeInsets.fromLTRB(pad, 16, pad, 40), children: [
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1760),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Row(children: [
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const Text('Trang chủ', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                        Text(todayLabel(now), style: TextStyle(color: n.mut, fontSize: 13)),
-                      ]),
-                    ),
-                    Builder(builder: (context) {
-                      final dark = Theme.of(context).brightness == Brightness.dark;
-                      return IconButton(tooltip: dark ? 'Giao diện sáng' : 'Giao diện tối', onPressed: () => s.toggleTheme(dark), icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, color: n.mut));
-                    }),
-                  ]),
-                  const SizedBox(height: 16),
-                  _hero(n, inner),
-                  const SizedBox(height: 18),
-                  for (var i = 0; i < panels.length; i += cols) ...[
-                    if (i > 0) const SizedBox(height: 18),
-                    if (cols == 1)
-                      panels[i]
-                    else
-                      IntrinsicHeight(
-                        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          for (var k = i; k < i + cols; k++) ...[
-                            if (k > i) const SizedBox(width: 18),
-                            Expanded(child: k < panels.length ? panels[k] : const SizedBox()),
-                          ],
-                        ]),
-                      ),
-                  ],
-                ]),
-              ),
-            ),
-          ]),
-        );
-      }),
+      builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        TopBar(s, 'Trang chủ', sub: todayLabel(DateTime.now())),
+        Expanded(
+          child: LayoutBuilder(builder: (context, c) {
+            final n = context.neo;
+            final pad = pagePad(context);
+            final inner = (c.maxWidth - pad.horizontal).clamp(0.0, 1760.0);
+            final vw = MediaQuery.sizeOf(context).width;
+            // .home-grid: 2 cột; trang ≥1200px (container pg): 3; màn ≤1100px: 1
+            final cols = vw <= 1100 ? 1 : inner >= 1200 ? 3 : 2;
+            final panels = [
+              _mine(n),
+              _news(n),
+              _upcoming(n),
+              if (f.reminders.isNotEmpty) _reminders(n),
+              _announcements(n),
+              _voiceRooms(n),
+              _dms(n),
+              _online(n),
+            ];
+            return RefreshIndicator(
+              onRefresh: () => Future.wait([f.loadAll(), s.loadDms()]),
+              child: ListView(padding: pad, children: [
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1760),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      _hero(n, inner),
+                      const SizedBox(height: 18),
+                      for (var i = 0; i < panels.length; i += cols) ...[
+                        if (i > 0) const SizedBox(height: 18),
+                        if (cols == 1)
+                          panels[i]
+                        else
+                          IntrinsicHeight(
+                            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                              for (var k = i; k < i + cols; k++) ...[
+                                if (k > i) const SizedBox(width: 18),
+                                Expanded(child: k < panels.length ? panels[k] : const SizedBox()),
+                              ],
+                            ]),
+                          ),
+                      ],
+                    ]),
+                  ),
+                ),
+              ]),
+            );
+          }),
+        ),
+      ]),
     );
   }
 
@@ -341,20 +321,12 @@ class _HomePageState extends State<HomePage> {
             child: banner != null ? img(banner) : null,
           )
         : SizedBox(height: (width / 3).clamp(0.0, width >= 1200 ? 400.0 : 300.0), child: HeroSlides(s, slides));
-    final av = c['avatar'] as String?;
     final face = Container(
       width: 82,
       height: 82,
       decoration: BoxDecoration(color: n.card, borderRadius: BorderRadius.circular(25)),
       padding: const EdgeInsets.all(5),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          color: c['accent'] != null ? accent : n.card2,
-          alignment: Alignment.center,
-          child: av != null ? img(av) : Text(_initials(name), style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700, color: c['accent'] != null ? Colors.white : n.tx)),
-        ),
-      ),
+      child: Cav(s, c, size: 72, radius: 20),
     );
     final stats = [
       (s.users.length, 'Thành viên'),
@@ -362,7 +334,7 @@ class _HomePageState extends State<HomePage> {
       (f.messagesToday, 'Tin nhắn hôm nay'),
       (f.inVoice, 'Đang trong phòng thoại'),
     ];
-    final statCols = width >= 900 ? 4 : 2;
+    final statCols = MediaQuery.sizeOf(context).width <= 1100 ? 2 : 4;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(color: n.card, borderRadius: BorderRadius.circular(16), border: Border.all(color: n.line)),
@@ -375,13 +347,10 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(width: 11),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${greet()}, ${firstName(me)}!', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, height: 1.25)),
+                Text('${greet()}, ${firstName(me)}!', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, height: 1.25, color: n.tx)),
                 Row(children: [
                   Flexible(child: Text(name, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, color: n.mut))),
-                  if (badge != null && _badgeFill[badge] != null) ...[
-                    const SizedBox(width: 6),
-                    Tooltip(message: 'Đã xác minh · ${c['badgeName'] ?? ''}', child: Icon(Icons.verified, size: 18, color: _badgeFill[badge], semanticLabel: 'Đã xác minh: ${c['badgeName'] ?? ''}')),
-                  ],
+                  if (badge != null) ...[const SizedBox(width: 6), VerifiedBadge(c, size: 18)],
                 ]),
                 if (desc.isNotEmpty) Text(desc, style: TextStyle(color: n.mut, fontSize: 14)),
               ]),
@@ -416,7 +385,7 @@ class _HomePageState extends State<HomePage> {
             Text(note ?? dueLabel(t), style: TextStyle(fontSize: 12, color: t.overdue ? n.bad : n.faint)),
           ]),
         );
-    return _Panel(Icons.task_alt, 'Việc của bạn', children: [
+    return _Panel('check', 'Việc của bạn', children: [
       if (mine == null)
         _muted(n, 'Đang tải…')
       else if (mine.isEmpty && f.review.isEmpty)
@@ -432,7 +401,7 @@ class _HomePageState extends State<HomePage> {
   Widget _news(Neo n) {
     final ups = f.updates ?? [];
     return _Panel(
-      Icons.auto_awesome,
+      'sparkle',
       'Có gì mới?',
       trailing: f.freshNews > 0
           ? Container(
@@ -445,7 +414,7 @@ class _HomePageState extends State<HomePage> {
       children: [
         for (final u in ups.take(3)) UpdateItem(u),
         const SizedBox(height: 10),
-        Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: _openNews, child: const Text('Xem tất cả cập nhật'))),
+        Align(alignment: Alignment.centerLeft, child: Btn('Xem tất cả cập nhật', onTap: _openNews)),
       ],
     );
   }
@@ -456,7 +425,7 @@ class _HomePageState extends State<HomePage> {
     final today = _day(DateTime.now());
     bool late(Map p) => p['status'] != 'done' && _ms(p['dueDate']).isBefore(today);
     final plans = f.plans.where((p) => p['status'] != 'done' && (p['ownerId'] == s.myId || late(p) || daysLeft(_ms(p['dueDate'])) <= 7)).take(3).toList();
-    return _Panel(Icons.calendar_month_outlined, 'Sắp diễn ra', children: [
+    return _Panel('calendar', 'Sắp diễn ra', children: [
       if (evs.isEmpty) Padding(padding: const EdgeInsets.only(bottom: 2), child: _muted(n, 'Không có lịch trong 2 tuần tới.')),
       for (final e in evs) _EventCard(e, scope: _scopeName(e['deptId'] as int?), onTap: () => s.go('calendar')),
       if (plans.isNotEmpty) ...[
@@ -486,7 +455,7 @@ class _HomePageState extends State<HomePage> {
           ),
       ],
       const SizedBox(height: 10),
-      Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(onPressed: () => s.go('calendar'), icon: const Icon(Icons.calendar_month_outlined, size: 16), label: const Text('Mở lịch'))),
+      Align(alignment: Alignment.centerLeft, child: Btn('Mở lịch', icon: 'calendar', onTap: () => s.go('calendar'))),
     ]);
   }
 
@@ -497,7 +466,7 @@ class _HomePageState extends State<HomePage> {
     }
 
     final list = f.reminders.take(8).toList();
-    return _Panel(Icons.card_giftcard, 'Nhắc nhở', children: [
+    return _Panel('gift', 'Nhắc nhở', children: [
       for (var i = 0; i < list.length; i++)
         Container(
           padding: const EdgeInsets.symmetric(vertical: 10),
@@ -512,11 +481,7 @@ class _HomePageState extends State<HomePage> {
               ]),
             ),
             if (list[i]['kind'] == 'contract')
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                decoration: BoxDecoration(color: _warn.withValues(alpha: .16), borderRadius: BorderRadius.circular(999)),
-                child: const Text('Gia hạn?', style: TextStyle(color: _warn, fontSize: 12, fontWeight: FontWeight.w600)),
-              ),
+              const WChip('Gia hạn?', tone: 'warn'),
           ]),
         ),
       if (s.me['isHr'] == true || s.me['isAdmin'] == true) Padding(padding: const EdgeInsets.only(top: 6), child: _Link('Xem hồ sơ nhân sự', () => s.go('people'))),
@@ -532,7 +497,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget _announcements(Neo n) {
     final list = f.announcements;
-    return _Panel(Icons.notifications_none, 'Thông báo mới', children: [
+    return _Panel('bell', 'Thông báo mới', children: [
       if (list == null)
         _muted(n, 'Đang tải…')
       else if (list.isEmpty)
@@ -564,14 +529,14 @@ class _HomePageState extends State<HomePage> {
     final rooms = voiceChs.where((c) => (f.voice[c.id] ?? []).isNotEmpty).toList();
     int rank(Channel c) => c.deptId == null ? -1 : c.deptId == s.me['deptId'] ? 0 : 1;
     void go(Channel c) => widget.onVoice?.call(c.id);
-    return _Panel(Icons.volume_up_outlined, 'Phòng thoại', children: [
+    return _Panel('speaker', 'Phòng thoại', children: [
       if (rooms.isEmpty) ...[
         _muted(n, 'Chưa có ai trong phòng thoại.'),
         if (voiceChs.isNotEmpty) ...[
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final c in ([...voiceChs]..sort((a, b) => rank(a) - rank(b))).take(3))
-              OutlinedButton.icon(onPressed: () => go(c), icon: const Icon(Icons.volume_up_outlined, size: 16), label: Text(c.deptId == null ? c.name : '${c.name} · ${_deptName(c.deptId)}')),
+              Btn(c.deptId == null ? c.name : '${c.name} · ${_deptName(c.deptId)}', icon: 'speaker', onTap: () => go(c)),
           ]),
         ],
       ],
@@ -599,7 +564,7 @@ class _HomePageState extends State<HomePage> {
               ]),
             ),
             const SizedBox(width: 12),
-            FilledButton(onPressed: () => go(rooms[i]), style: FilledButton.styleFrom(minimumSize: const Size(0, 40)), child: const Text('Vào')),
+            Btn('Vào', kind: BtnKind.primary, onTap: () => go(rooms[i])),
           ]),
         ),
     ]);
@@ -607,7 +572,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget _dms(Neo n) {
     final list = s.dms.where((t) => t.j['last'] != null).take(5).toList();
-    return _Panel(Icons.chat_bubble_outline, 'Tin nhắn riêng', children: [
+    return _Panel('chat', 'Tin nhắn riêng', children: [
       if (list.isEmpty) _muted(n, 'Chưa có tin nhắn riêng nào.'),
       for (final t in list)
         Builder(builder: (context) {
@@ -644,13 +609,13 @@ class _HomePageState extends State<HomePage> {
           );
         }),
       const SizedBox(height: 12),
-      Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(onPressed: _newDm, icon: const Icon(Icons.add, size: 16), label: const Text('Tin nhắn mới'))),
+      Align(alignment: Alignment.centerLeft, child: Btn('Tin nhắn mới', icon: 'plus', onTap: _newDm)),
     ]);
   }
 
   Widget _online(Neo n) {
     final others = s.users.values.where((u) => u.id != s.myId && s.online.contains(u.id)).take(24).toList();
-    return _Panel(Icons.group_outlined, 'Đồng nghiệp đang trực tuyến', children: [
+    return _Panel('users', 'Đồng nghiệp đang trực tuyến', children: [
       if (others.isEmpty)
         _muted(n, 'Hiện chưa có đồng nghiệp nào trực tuyến.')
       else
@@ -680,16 +645,12 @@ class _HomePageState extends State<HomePage> {
 }
 
 Widget _muted(Neo n, String t) => Padding(padding: const EdgeInsets.only(top: 8), child: Text(t, style: TextStyle(color: n.mut)));
-String _initials(String name) {
-  final w = name.trim().split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toList();
-  return w.isEmpty ? '?' : (w.first[0] + (w.length > 1 ? w.last[0] : '')).toUpperCase();
-}
 
 Color? _hex(String? s) => s != null && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(s) ? Color(int.parse('FF${s.substring(1)}', radix: 16)) : null;
 
 class _Panel extends StatelessWidget {
   const _Panel(this.icon, this.title, {required this.children, this.trailing, this.tint = false});
-  final IconData icon;
+  final String icon;
   final String title;
   final List<Widget> children;
   final Widget? trailing;
@@ -709,9 +670,9 @@ class _Panel extends StatelessWidget {
         Semantics(
           header: true,
           child: Row(children: [
-            Icon(icon, size: 18, color: n.tx),
+            NeoIcon(icon, size: 18, color: n.tx),
             const SizedBox(width: 8),
-            Expanded(child: Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+            Expanded(child: Text(title, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: n.tx, height: 1.3))),
             ?trailing,
           ]),
         ),
@@ -734,19 +695,25 @@ class _Row extends StatelessWidget {
       );
 }
 
+/// .linkish: chữ --acct đậm gạch chân, không đệm.
 class _Link extends StatelessWidget {
   const _Link(this.text, this.onTap);
   final String text;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton(
-          style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8), foregroundColor: context.neo.acct),
-          onPressed: onTap,
-          child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700, decoration: TextDecoration.underline)),
+    alignment: Alignment.centerLeft,
+    child: Semantics(
+      button: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Text(text, style: TextStyle(fontWeight: FontWeight.w700, decoration: TextDecoration.underline, color: context.neo.acct, decorationColor: context.neo.acct)),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 /// Ô số liệu, đếm lên khi mở (không chạy hiệu ứng nếu máy bật giảm chuyển động).
@@ -816,7 +783,7 @@ class _EventCard extends StatelessWidget {
                   Text('${k.$1} · $time · $scope', style: TextStyle(fontSize: 12, color: n.mut)),
                   if (loc.isNotEmpty)
                     Row(children: [
-                      Icon(Icons.place_outlined, size: 12, color: n.mut),
+                      NeoIcon('pin', size: 12, color: n.mut),
                       const SizedBox(width: 3),
                       Expanded(child: Text(loc, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: n.mut))),
                     ]),
@@ -839,7 +806,7 @@ class UpdateItem extends StatelessWidget {
     final n = context.neo;
     final tag = switch (u['tag']) {
       'improve' => ('Cải tiến', n.good),
-      'fix' => ('Sửa lỗi', _warn),
+      'fix' => ('Sửa lỗi', n.warn),
       _ => ('Mới', n.acc),
     };
     final at = _ms(u['at']);
@@ -884,7 +851,7 @@ class _Tag extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         decoration: BoxDecoration(color: bg ?? color.withValues(alpha: .15), borderRadius: BorderRadius.circular(8)),
-        child: Text(text, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w800)),
+        child: Text(text, style: TextStyle(color: color, fontSize: 11, fontWeight: bg != null ? FontWeight.w800 : FontWeight.w700)),
       );
 }
 
@@ -892,24 +859,11 @@ class _NewsDialog extends StatelessWidget {
   const _NewsDialog(this.updates);
   final List<Map<String, dynamic>> updates;
   @override
-  Widget build(BuildContext context) => Dialog(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: 640, maxHeight: MediaQuery.sizeOf(context).height * .85),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Row(children: [
-                const Icon(Icons.auto_awesome, size: 20),
-                const SizedBox(width: 8),
-                const Expanded(child: Text('Có gì mới trên NeoBusiness', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
-                IconButton(tooltip: 'Đóng', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
-              ]),
-              const SizedBox(height: 14),
-              Flexible(child: ListView(shrinkWrap: true, children: [for (final u in updates) UpdateItem(u)])),
-            ]),
-          ),
-        ),
-      );
+  Widget build(BuildContext context) => ModalBody(
+    title: 'Có gì mới trên NeoBusiness',
+    icon: 'sparkle',
+    children: [const SizedBox(height: 14), for (final u in updates) UpdateItem(u)],
+  );
 }
 
 /// Banner chạy của công ty: 6 giây đổi một lần, dừng khi rê chuột / đang chọn, vuốt để đổi,

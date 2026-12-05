@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -9,6 +8,9 @@ import '../store.dart';
 import '../theme.dart';
 import 'cash.dart';
 import 'common.dart';
+import 'daily_kit.dart';
+import 'icons.dart';
+import 'jobs.dart' show HrTabs;
 import 'requests.dart' show fmtDay, vnDay, vnd;
 
 /// Ai thấy Dashboard (và Thu chi): quản trị viên hoặc người thuộc Ban lãnh đạo (canDash của web).
@@ -79,79 +81,62 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget build(BuildContext context) {
     final n = context.neo;
     final tab = _tab == 'cash' && _moneyOn ? 'cash' : 'overview';
-    return LayoutBuilder(
-      builder: (context, box) {
-        final w = box.maxWidth;
-        final data = tab == 'cash' ? _cash : _d;
-        final body = <Widget>[
-          BizHeader(Icons.bar_chart, 'Dashboard Chủ tịch', '${s.company['name'] ?? ''} · tổng hợp ${_moneyOn ? 'dòng tiền, ' : ''}doanh số, tiến độ và nhân sự'),
-          if (_moneyOn) ...[
-            Align(
-              alignment: Alignment.centerLeft,
-              child: SegmentedButton<String>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: 'overview', icon: Icon(Icons.bar_chart, size: 16), label: Text('Tổng quan')),
-                  ButtonSegment(value: 'cash', icon: Icon(Icons.download, size: 16), label: Text('Dòng tiền và nhập Excel')),
-                ],
-                selected: {tab},
-                onSelectionChanged: (v) {
-                  setState(() => _tab = v.first);
-                  _load();
-                },
-              ),
-            ),
-            const SizedBox(height: 14),
+    final data = tab == 'cash' ? _cash : _d;
+    final body = <Widget>[
+      if (!(data?['locked'] == true) && tab == 'overview') ...[
+        Row(
+          children: [
+            Ib('chevL', tip: 'Năm trước', onTap: () => _shiftYear(-1)),
+            const SizedBox(width: 8),
+            Text('Năm $_year', style: TextStyle(fontSize: 22.5, fontWeight: FontWeight.w700, color: n.tx)),
+            const SizedBox(width: 8),
+            Ib('chevR', tip: 'Năm sau', onTap: () => _shiftYear(1)),
           ],
-          if (!(data?['locked'] == true))
-            Row(
-              children: [
-                IconButton(tooltip: 'Năm trước', onPressed: () => _shiftYear(-1), icon: const Icon(Icons.chevron_left)),
-                Text('Năm $_year', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                IconButton(tooltip: 'Năm sau', onPressed: () => _shiftYear(1), icon: const Icon(Icons.chevron_right)),
-              ],
-            ),
-          const SizedBox(height: 10),
-          if (_err != null)
-            Padding(
-              padding: const EdgeInsets.all(30),
-              child: Center(
-                child: Text(_err!, style: TextStyle(color: n.mut)),
-              ),
-            )
-          else if (data == null)
-            const Padding(
-              padding: EdgeInsets.all(40),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (tab == 'cash')
-            ..._cashTab(n, data, w)
-          else if (data['locked'] == true)
-            _upsell(n)
-          else
-            ..._overview(n, data, w),
-        ];
-        return RefreshIndicator(
-          onRefresh: _load,
-          child: ListView(padding: const EdgeInsets.all(20), children: body),
-        );
-      },
+        ),
+        const SizedBox(height: 14),
+      ],
+      if (_err != null)
+        webEmpty(context, _err!)
+      else if (data == null)
+        webEmpty(context, 'Đang tải…')
+      else if (tab == 'cash')
+        ..._cashTab(n, data)
+      else if (data['locked'] == true)
+        _upsell(n)
+      else
+        ..._overview(n, data),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BizHeader('chart', 'Dashboard Chủ tịch', '${s.company['name'] ?? ''} · tổng hợp ${_moneyOn ? 'dòng tiền, ' : ''}doanh số, tiến độ và nhân sự', store: s),
+        HrTabs([('overview', 'Tổng quan', 'chart'), if (_moneyOn) ('cash', 'Dòng tiền và nhập Excel', 'download')], tab, (v) {
+          setState(() => _tab = v);
+          _load();
+        }, pad: 24),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(key: ValueKey(tab), padding: attBodyPad(context), children: body), // đổi thẻ thì cuộn về đầu như web
+          ),
+        ),
+      ],
     );
   }
 
   Widget _upsell(Neo n) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 60, horizontal: 20),
+    padding: const EdgeInsets.symmetric(vertical: 70, horizontal: 20),
     child: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
         child: Column(
           children: [
-            Icon(Icons.bar_chart, size: 44, color: n.acc),
+            NeoIcon('chart', size: 44, color: n.acc),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Dashboard Chủ tịch thuộc gói Cao cấp',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+              style: TextStyle(fontSize: 22.5, fontWeight: FontWeight.w700, color: n.tx),
             ),
             const SizedBox(height: 8),
             Text(
@@ -159,7 +144,7 @@ class _DashboardPageState extends State<DashboardPage> {
               textAlign: TextAlign.center,
               style: TextStyle(color: n.mut),
             ),
-            if (s.me['isAdmin'] == true) ...[const SizedBox(height: 12), FilledButton(onPressed: () => s.go('plan'), child: const Text('Xem các gói'))],
+            if (s.me['isAdmin'] == true) ...[const SizedBox(height: 8), Btn('Xem các gói', kind: BtnKind.primary, onTap: () => s.go('plan'))],
           ],
         ),
       ),
@@ -167,7 +152,11 @@ class _DashboardPageState extends State<DashboardPage> {
   );
 
   // ---------------------------------------------------------------- Tổng quan
-  List<Widget> _overview(Neo n, Map d, double w) {
+  /// .panel trong .dgrid: tiêu đề 16px cách 12.
+  Widget _p(String title, Widget child, {String? extra, Object? icon}) => BizPanel(title: title, extra: extra, icon: icon, titleSize: 16, titleGap: 12, child: child);
+
+  List<Widget> _overview(Neo n, Map d) {
+    final vw = MediaQuery.sizeOf(context).width;
     final f = d['features'] as Map?;
     final mOn = f == null || f['money'] != false, aOn = f == null || f['attendance'] != false;
     final year = '${d['year']}', month = '${d['month']}';
@@ -182,30 +171,27 @@ class _DashboardPageState extends State<DashboardPage> {
 
     final kpis = <Widget>[
       if (mOn) ...[
-        KpiTile('Thu tháng ${curIdx + 1}', vndShort(cm['in'] as num)),
-        KpiTile('Chi tháng ${curIdx + 1}', vndShort(cm['out'] as num)),
-        KpiTile(
-          'Chênh lệch tháng',
-          vndShort(net),
-          subWidget: net >= 0 ? StChip('Dương', n.good, icon: Icons.check) : StChip('Âm', n.bad, icon: Icons.warning_amber_rounded),
-        ),
+        KpiTile('Thu tháng ${curIdx + 1}', vndShort(cm['in'] as num), sub: ''),
+        KpiTile('Chi tháng ${curIdx + 1}', vndShort(cm['out'] as num), sub: ''),
+        KpiTile('Chênh lệch tháng', vndShort(net), subWidget: net >= 0 ? StChip('Dương', n.good, icon: 'check') : StChip('Âm', n.bad, icon: 'alert')),
         KpiTile('Số dư luỹ kế', vndShort(d['balance'] as num), sub: 'đến hôm nay'),
       ],
       KpiTile('Doanh số ký $year', vndShort(d['signedValue'] as num), sub: '${d['signedCount']} hợp đồng'),
       KpiTile('Còn phải thu', vndShort(d['receivable'] as num), sub: 'từ hợp đồng đã ký'),
     ];
-    final kcols = mOn ? (w >= 1200 ? 6 : (w >= 760 ? 3 : 2)) : (w >= 1000 ? 4 : 2);
+    final kcols = vw <= 760 ? 2 : (vw > 1200 ? (mOn ? 6 : 4) : (mOn ? 3 : 2));
 
     Widget empty(String t) => Text(t, style: TextStyle(color: n.mut));
     final plans = (d['plans'] as List).cast<Map>();
     final people = d['people'] as Map, ts = d['tasksSummary'] as Map;
+    final narrow = vw <= 760;
     final panels = <(Widget, int)>[
       if (mOn) ...[
         (
-          BizPanel(
-            title: 'Dòng tiền theo tháng',
+          _p(
+            'Dòng tiền theo tháng',
             extra: 'cả năm thu ${vndShort(total(cash, 'in'))}, chi ${vndShort(total(cash, 'out'))}',
-            child: BarChart(
+            BarChart(
               labels: ml,
               tipLabel: tip,
               series: [
@@ -216,74 +202,70 @@ class _DashboardPageState extends State<DashboardPage> {
           ),
           2,
         ),
-        (BizPanel(title: 'Chi nhiều nhất theo hạng mục', child: HBars(_catRows(d['outCats']), c2, total(d['outCats'] as List, 'sum'))), 1),
-        (BizPanel(title: 'Nguồn thu', child: HBars(_catRows(d['inCats']), c1, total(d['inCats'] as List, 'sum'))), 1),
+        (_p('Chi nhiều nhất theo hạng mục', HBars(_catRows(d['outCats']), c2, total(d['outCats'] as List, 'sum'))), 1),
+        (_p('Nguồn thu', HBars(_catRows(d['inCats']), c1, total(d['inCats'] as List, 'sum'))), 1),
       ] else
         (
           BizPanel(
             title: 'Phần thu chi đang tạm ẩn',
-            icon: Icons.lock_outline,
+            icon: 'lock',
+            titleSize: 16,
+            titleGap: 12,
             child: empty('Trong đợt chạy thử, số liệu dòng tiền, sổ thu chi và lương được tạm ẩn. Chủ nền tảng bật lại ở Quản lý nền tảng → Cài đặt nền tảng.'),
           ),
           2,
         ),
-      (
-        BizPanel(
-          title: 'Doanh số hợp đồng ký theo tháng',
-          child: BarChart(labels: ml, tipLabel: tip, height: 180, series: [('Doanh số ký', c1, (d['sales'] as List).cast<num>())]),
-        ),
-        2,
-      ),
+      (_p('Doanh số hợp đồng ký theo tháng', BarChart(labels: ml, tipLabel: tip, height: 180, series: [('Doanh số ký', c1, (d['sales'] as List).cast<num>())])), 2),
       if (mOn) ...[
         (
-          BizPanel(
-            title: 'Khoản lớn tháng này',
+          _p(
+            'Khoản lớn tháng này',
             extra: 'kèm lý do',
-            child: Column(
-              children: [
-                for (final r in (d['big'] as List).cast<Map>())
-                  _BigRow(
-                    lead: StChip(r['kind'] == 'in' ? 'Thu' : 'Chi', r['kind'] == 'in' ? n.good : n.bad, icon: r['kind'] == 'in' ? Icons.download : Icons.upload),
-                    title: '${r['category']}',
-                    sub: '${'${r['reason']}'.isEmpty ? '—' : r['reason']}${'${r['project']}'.isNotEmpty ? ' · ${r['project']}' : ''}',
-                    value: vndShort(r['amount'] as num),
-                  ),
-                if ((d['big'] as List).isEmpty) empty('Chưa có khoản nào tháng này.'),
-              ],
-            ),
+            _bigList([
+              for (final r in (d['big'] as List).cast<Map>())
+                _BigRow(
+                  lead: StChip(r['kind'] == 'in' ? 'Thu' : 'Chi', r['kind'] == 'in' ? n.good : n.bad, icon: r['kind'] == 'in' ? 'download' : 'upload'),
+                  title: '${r['category']}',
+                  sub: '${'${r['reason']}'.isEmpty ? '—' : r['reason']}${'${r['project']}'.isNotEmpty ? ' · ${r['project']}' : ''}',
+                  value: vndShort(r['amount'] as num),
+                ),
+            ], 'Chưa có khoản nào tháng này.'),
           ),
           1,
         ),
         (
-          BizPanel(
-            title: 'Dòng tiền theo dự án',
-            child: Column(
-              children: [
-                for (final p in (d['projectsCash'] as List).cast<Map>())
-                  _BigRow(
-                    title: '${p['project']}',
-                    sub: 'thu ${vndShort(p['in'] as num)} · chi ${vndShort(p['out'] as num)}',
-                    value: vndShort((p['in'] as num) - (p['out'] as num)),
-                    color: (p['in'] as num) - (p['out'] as num) >= 0 ? n.good : n.bad,
-                  ),
-                if ((d['projectsCash'] as List).isEmpty) empty('Ghi cột "Dự án" khi nhập Excel để xem ở đây.'),
-              ],
-            ),
+          _p(
+            'Dòng tiền theo dự án',
+            _bigList([
+              for (final p in (d['projectsCash'] as List).cast<Map>())
+                _BigRow(
+                  title: '${p['project']}',
+                  sub: 'thu ${vndShort(p['in'] as num)} · chi ${vndShort(p['out'] as num)}',
+                  value: vndShort((p['in'] as num) - (p['out'] as num)),
+                  color: (p['in'] as num) - (p['out'] as num) >= 0 ? n.good : n.bad,
+                ),
+            ], 'Ghi cột "Dự án" khi nhập Excel để xem ở đây.'),
           ),
           1,
         ),
       ],
       (
-        BizPanel(
-          title: 'Tiến độ dự án / kế hoạch',
-          child: plans.isEmpty ? empty('Chưa có kế hoạch nào. Tạo ở mục Lịch và kế hoạch.') : Column(children: [for (final p in plans) _planRow(n, p, w < 600)]),
+        _p(
+          'Tiến độ dự án / kế hoạch',
+          plans.isEmpty
+              ? Padding(padding: const EdgeInsets.symmetric(vertical: 11), child: empty('Chưa có kế hoạch nào. Tạo ở mục Lịch và kế hoạch.'))
+              : Column(
+                  children: [
+                    for (final (i, p) in plans.indexed) ...[if (i > 0) const SizedBox(height: 10), _planRow(n, p, narrow)],
+                  ],
+                ),
         ),
         2,
       ),
       (
-        BizPanel(
-          title: 'Hôm nay',
-          child: bizGrid(
+        _p(
+          'Hôm nay',
+          bizGrid(
             [
               if (aOn) ...[_Mini('${people['present']}', '/ ${people['headcount']} đã chấm công'), _Mini('${people['late']}', 'đi muộn')] else _Mini('${people['headcount']}', 'nhân sự'),
               _Mini('${people['onLeave']}', 'nghỉ phép'),
@@ -297,42 +279,37 @@ class _DashboardPageState extends State<DashboardPage> {
         ),
         1,
       ),
-      (BizPanel(title: 'Hiệu suất phòng ban', child: _depts(n, (d['depts'] as List).cast<Map>(), w < 600)), 2),
+      (_p('Hiệu suất phòng ban', _depts(n, (d['depts'] as List).cast<Map>())), 2),
       (
-        BizPanel(
-          title: 'Đóng góp nhiều nhất tháng',
-          child: Column(
+        _p(
+          'Đóng góp nhiều nhất tháng',
+          Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final (i, x) in (d['top'] as List).cast<Map>().indexed)
-                _BigRow(
-                  lead: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 18,
-                        child: Text(
-                          '${i + 1}',
-                          style: TextStyle(color: n.faint, fontWeight: FontWeight.w800),
-                        ),
-                      ),
-                      Avatar(s, s.userById(x['userId'] as int), size: 26),
-                    ],
+              _bigList([
+                for (final (i, x) in (d['top'] as List).cast<Map>().indexed)
+                  _BigRow(
+                    lead: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('${i + 1}', style: TextStyle(color: n.faint, fontWeight: FontWeight.w800, fontSize: 13)),
+                        const SizedBox(width: 10),
+                        Avatar(s, s.userById(x['userId'] as int), size: 26),
+                      ],
+                    ),
+                    title: s.userById(x['userId'] as int).name,
+                    value: '${x['points']} điểm',
                   ),
-                  title: s.userById(x['userId'] as int).name,
-                  value: '${x['points']} điểm',
-                ),
-              if ((d['top'] as List).isEmpty) empty('Chưa có.'),
+              ], 'Chưa có.'),
               if ((d['reps'] as List).isNotEmpty) ...[
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 14, 4, 4),
-                  child: Text(
-                    'Bán hàng giỏi nhất năm',
-                    style: TextStyle(fontWeight: FontWeight.w800, color: n.mut, fontSize: 13),
-                  ),
+                  padding: const EdgeInsets.fromLTRB(0, 12, 0, 6),
+                  child: Text('BÁN HÀNG GIỎI NHẤT NĂM', style: TextStyle(fontWeight: FontWeight.w800, color: n.faint, fontSize: 11, letterSpacing: .66)),
                 ),
-                for (final x in (d['reps'] as List).cast<Map>())
-                  _BigRow(lead: Avatar(s, s.userById(x['userId'] as int), size: 26), title: s.userById(x['userId'] as int).name, sub: '${x['count']} hợp đồng', value: vndShort(x['value'] as num)),
+                _bigList([
+                  for (final x in (d['reps'] as List).cast<Map>())
+                    _BigRow(lead: Avatar(s, s.userById(x['userId'] as int), size: 26), title: s.userById(x['userId'] as int).name, sub: '${x['count']} hợp đồng', value: vndShort(x['value'] as num)),
+                ], ''),
               ],
             ],
           ),
@@ -340,8 +317,18 @@ class _DashboardPageState extends State<DashboardPage> {
         1,
       ),
     ];
-    return [bizGrid(kpis, kcols), const SizedBox(height: 16), _packed(panels, w >= 1000 ? 3 : 1)];
+    return [bizGrid(kpis, kcols), const SizedBox(height: 16), _packed(panels, vw > 1200 ? 3 : 1)];
   }
+
+  /// .big-list: các dòng cách 4px, dòng cuối không kẻ.
+  Widget _bigList(List<_BigRow> rows, String empty) => rows.isEmpty
+      ? (empty.isEmpty ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.symmetric(vertical: 11), child: Text(empty, style: TextStyle(color: context.neo.mut))))
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (i, r) in rows.indexed) ...[if (i > 0) const SizedBox(height: 4), i == rows.length - 1 ? r.last() : r],
+          ],
+        );
 
   List<(String, num, int)> _catRows(Object? l) => [for (final c in (l as List).cast<Map>()) ('${c['category']}', c['sum'] as num, c['count'] as int)];
 
@@ -365,24 +352,30 @@ class _DashboardPageState extends State<DashboardPage> {
       rows.last.add(x);
       used += x.$2;
     }
-    return Column(
-      children: [
-        for (final (i, r) in rows.indexed) ...[
-          if (i > 0) const SizedBox(height: 16),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final (k, x) in r.indexed) ...[if (k > 0) const SizedBox(width: 16), Expanded(flex: x.$2, child: x.$1)],
-                for (var k = r.fold<int>(0, (a, x) => a + x.$2); k < cols; k++) ...[const SizedBox(width: 16), const Expanded(child: SizedBox())],
-              ],
-            ),
-          ),
-        ],
-      ],
+    // cột lưới = (rộng − 2 khe) / 3; ô rộng 2 cột = 2 cột + 1 khe (như CSS grid, không chia theo flex)
+    return LayoutBuilder(
+      builder: (context, c) {
+        final col = (c.maxWidth - 16 * (cols - 1)) / cols;
+        return Column(
+          children: [
+            for (final (i, r) in rows.indexed) ...[
+              if (i > 0) const SizedBox(height: 16),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (k, x) in r.indexed) ...[if (k > 0) const SizedBox(width: 16), SizedBox(width: col * x.$2 + 16 * (x.$2 - 1), child: x.$1)],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 
+  /// .pp: tên + dòng phụ · thanh .tk-bar.big · % · nhãn Trễ / Xong (điện thoại: thanh xuống dòng).
   Widget _planRow(Neo n, Map p, bool narrow) {
     final tasks = p['tasks'] as int, done = p['tasksDone'] as int;
     final prog = tasks > 0 ? (done / tasks * 100).round() : (p['progress'] as num? ?? 0).round();
@@ -390,142 +383,88 @@ class _DashboardPageState extends State<DashboardPage> {
     final info = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '${p['title']}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-        ),
-        Text(
-          sub,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: n.mut, fontSize: 12),
-        ),
+        Text('${p['title']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: n.tx)),
+        Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: n.mut, fontSize: 11)),
       ],
     );
-    final bar = ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: LinearProgressIndicator(value: prog / 100, minHeight: 8, color: n.good, backgroundColor: n.card2),
+    final bar = Container(
+      height: 8,
+      alignment: Alignment.centerLeft,
+      decoration: BoxDecoration(color: n.tx.withValues(alpha: .10), borderRadius: BorderRadius.circular(4)),
+      child: FractionallySizedBox(
+        widthFactor: (prog / 100).clamp(0.0, 1.0),
+        child: Container(decoration: BoxDecoration(color: n.acc, borderRadius: BorderRadius.circular(4))),
+      ),
     );
     final pct = SizedBox(
       width: 44,
-      child: Text(
-        '$prog%',
-        textAlign: TextAlign.right,
-        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-      ),
+      child: Text('$prog%', textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: n.tx)),
     );
     final tag = p['late'] == true
-        ? StChip('Trễ', n.bad, icon: Icons.warning_amber_rounded)
+        ? StChip('Trễ', n.bad, icon: 'alert')
         : p['status'] == 'done'
-        ? StChip('Xong', n.good, icon: Icons.check)
+        ? StChip('Xong', n.good, icon: 'check')
         : null;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: narrow
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(child: info),
-                    pct,
-                    if (tag != null) ...[const SizedBox(width: 8), tag],
-                  ],
-                ),
-                const SizedBox(height: 6),
-                bar,
-              ],
-            )
-          : Row(
-              children: [
-                Expanded(flex: 13, child: info),
-                const SizedBox(width: 12),
-                Expanded(flex: 10, child: bar),
-                const SizedBox(width: 12),
-                pct,
-                if (tag != null) ...[const SizedBox(width: 12), tag],
-              ],
-            ),
-    );
-  }
-
-  /// Bảng hiệu suất phòng ban; điện thoại thì mỗi phòng một thẻ có nhãn.
-  Widget _depts(Neo n, List<Map> ds, bool narrow) {
-    const cols = [('Người', 'headcount'), ('Việc', 'total'), ('Xong', 'done'), ('Quá hạn', 'overdue'), ('Đúng hạn', 'onTime')];
-    String val(Map x, String k) => k == 'onTime' ? (x[k] == null ? '—' : '${x[k]}%') : '${x[k]}';
-    Color? col(Map x, String k) => k == 'overdue' && (x[k] as int) > 0 ? n.bad : null;
     if (narrow) {
       return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final x in ds)
-            Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(10)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('${x['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 14,
-                    runSpacing: 4,
-                    children: [
-                      for (final (l, k) in cols)
-                        Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                text: '$l ',
-                                style: TextStyle(color: n.faint, fontSize: 12),
-                              ),
-                              TextSpan(
-                                text: val(x, k),
-                                style: TextStyle(fontWeight: FontWeight.w700, color: col(x, k)),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+          Row(
+            children: [
+              Expanded(child: info),
+              const SizedBox(width: 12),
+              pct,
+              if (tag != null) ...[const SizedBox(width: 12), tag],
+            ],
+          ),
+          const SizedBox(height: 12),
+          bar,
         ],
       );
     }
-    final hs = TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .4, color: n.faint);
-    Widget cell(String t, {bool num = true, TextStyle? st}) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-      child: Text(t, textAlign: num ? TextAlign.right : TextAlign.left, style: st),
+    return Row(
+      children: [
+        Expanded(flex: 13, child: info),
+        const SizedBox(width: 12),
+        Expanded(flex: 10, child: bar),
+        const SizedBox(width: 12),
+        pct,
+        if (tag != null) ...[const SizedBox(width: 12), tag],
+      ],
+    );
+  }
+
+  /// Bảng .dtab hiệu suất phòng ban (chữ 13; tiêu đề 11 chữ hoa).
+  Widget _depts(Neo n, List<Map> ds) {
+    const cols = [('Người', 'headcount'), ('Việc', 'total'), ('Xong', 'done'), ('Quá hạn', 'overdue'), ('Đúng hạn', 'onTime')];
+    String val(Map x, String k) => k == 'onTime' ? (x[k] == null ? '—' : '${x[k]}%') : '${x[k]}';
+    Color col(Map x, String k) => k == 'overdue' && (x[k] as int) > 0 ? n.bad : n.tx;
+    final hs = TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: .44, color: n.faint);
+    Widget th(String t, {bool num = true}) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: Text(t.toUpperCase(), textAlign: num ? TextAlign.right : TextAlign.left, style: hs),
+    );
+    Widget td(String t, {bool num = true, Color? c}) => Padding(
+      padding: const EdgeInsets.all(8),
+      child: Text(t, textAlign: num ? TextAlign.right : TextAlign.left, style: TextStyle(fontSize: 13, color: c ?? n.tx, fontFeatures: const [FontFeature.tabularFigures()])),
     );
     return Table(
-      columnWidths: const {0: FlexColumnWidth(2.2)},
+      defaultColumnWidth: const IntrinsicColumnWidth(flex: 1),
       defaultVerticalAlignment: TableCellVerticalAlignment.middle,
       children: [
         TableRow(
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: n.line)),
-          ),
+          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: n.line))),
           children: [
-            cell('PHÒNG BAN', num: false, st: hs),
-            for (final (l, _) in cols) cell(l.toUpperCase(), st: hs),
+            th('Phòng ban', num: false),
+            for (final (l, _) in cols) th(l),
           ],
         ),
         for (final x in ds)
           TableRow(
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: n.line.withValues(alpha: .5))),
-            ),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: n.line.withValues(alpha: .5)))),
             children: [
-              cell('${x['name']}', num: false),
-              for (final (_, k) in cols)
-                cell(
-                  val(x, k),
-                  st: TextStyle(color: col(x, k), fontFeatures: const [FontFeature.tabularFigures()]),
-                ),
+              td('${x['name']}', num: false),
+              for (final (_, k) in cols) td(val(x, k), c: col(x, k)),
             ],
           ),
       ],
@@ -547,7 +486,7 @@ class _DashboardPageState extends State<DashboardPage> {
       return;
     }
     if (!mounted) return;
-    final ok = await showDialog<bool>(context: context, builder: (_) => _ImportPreview(f.name, p));
+    final ok = await showWebModal<bool>(context, builder: (_) => _ImportPreview(f.name, p));
     if (ok != true || !mounted) return;
     try {
       final r = await send(false);
@@ -585,39 +524,38 @@ class _DashboardPageState extends State<DashboardPage> {
     if (mounted) setState(() => _busy = false);
   }
 
-  List<Widget> _cashTab(Neo n, Map c, double w) {
+  List<Widget> _cashTab(Neo n, Map c) {
     final rows = (c['rows'] as List).cast<Map>(), batches = (c['batches'] as List).cast<Map>();
     Widget sub(String t) => Padding(
-      padding: const EdgeInsets.fromLTRB(0, 16, 0, 8),
-      child: Text(
-        t,
-        style: TextStyle(fontWeight: FontWeight.w800, color: n.mut, fontSize: 13),
-      ),
+      padding: const EdgeInsets.fromLTRB(0, 12, 0, 6),
+      child: Text(t.toUpperCase(), style: TextStyle(fontWeight: FontWeight.w800, color: n.faint, fontSize: 11, letterSpacing: .66)),
     );
+    const b = TextStyle(fontWeight: FontWeight.w700);
     final left = BizPanel(
       title: 'Nhập từ Excel',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text.rich(
-            TextSpan(
-              children: const [
+            const TextSpan(
+              children: [
                 TextSpan(text: 'Tệp .xlsx hoặc .csv có dòng tiêu đề gồm '),
-                TextSpan(
-                  text: 'Ngày',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
+                TextSpan(text: 'Ngày', style: b),
                 TextSpan(text: ', '),
-                TextSpan(
-                  text: 'Số tiền',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
+                TextSpan(text: 'Số tiền', style: b),
                 TextSpan(text: ' và '),
-                TextSpan(
-                  text: 'Thu/Chi',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                TextSpan(text: ' (hoặc hai cột Thu, Chi); thêm Hạng mục, Lý do, Dự án nếu có. Xem trước rồi mới lưu.'),
+                TextSpan(text: 'Thu/Chi', style: b),
+                TextSpan(text: ' (hoặc hai cột '),
+                TextSpan(text: 'Thu', style: b),
+                TextSpan(text: ', '),
+                TextSpan(text: 'Chi', style: b),
+                TextSpan(text: '); thêm '),
+                TextSpan(text: 'Hạng mục', style: b),
+                TextSpan(text: ', '),
+                TextSpan(text: 'Lý do', style: b),
+                TextSpan(text: ', '),
+                TextSpan(text: 'Dự án', style: b),
+                TextSpan(text: ' nếu có. Xem trước rồi mới lưu.'),
               ],
             ),
             style: TextStyle(color: n.mut, fontSize: 13),
@@ -627,44 +565,38 @@ class _DashboardPageState extends State<DashboardPage> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              FilledButton.icon(onPressed: _import, icon: const Icon(Icons.upload, size: 16), label: const Text('Chọn tệp Excel')),
-              OutlinedButton.icon(onPressed: _template, icon: const Icon(Icons.download, size: 16), label: const Text('Tải tệp mẫu')),
+              Btn('Chọn tệp Excel', kind: BtnKind.primary, icon: 'upload', iconSize: 15, onTap: _import),
+              Btn('Tải tệp mẫu', icon: 'download', iconSize: 15, onTap: _template),
             ],
           ),
           if (batches.isNotEmpty) ...[
             sub('Các lần nhập'),
-            for (final b in batches)
+            for (final bt in batches)
               Container(
-                key: ValueKey('b${b['id']}'),
-                margin: const EdgeInsets.only(bottom: 6),
-                padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
+                key: ValueKey('b${bt['id']}'),
+                margin: const EdgeInsets.only(bottom: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(10)),
                 child: Row(
                   children: [
-                    Icon(Icons.folder_outlined, size: 14, color: n.mut),
+                    NeoIcon('folder', size: 14, color: n.tx),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text.rich(
                         TextSpan(
                           children: [
-                            TextSpan(
-                              text: '${b['name']}',
-                              style: const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            TextSpan(text: ' · ${b['rows']} dòng · ${b['by']} · ${_date(b['at'] as int)}'),
+                            TextSpan(text: '${bt['name']}', style: b),
+                            TextSpan(text: ' · ${bt['rows']} dòng · ${bt['by']} · ${_date(bt['at'] as int)}'),
                           ],
                         ),
-                        style: const TextStyle(fontSize: 13),
+                        style: TextStyle(fontSize: 13, color: n.tx),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     SureTap(
                       hint: 'Bấm lần nữa để xoá toàn bộ dòng của lần nhập này',
-                      onConfirm: () => _post('/api/cash/batches/${b['id']}/delete'),
-                      builder: (sure, tap) => TextButton(
-                        onPressed: tap,
-                        style: TextButton.styleFrom(foregroundColor: sure ? n.bad : null),
-                        child: const Text('Hoàn tác'),
-                      ),
+                      onConfirm: () => _post('/api/cash/batches/${bt['id']}/delete'),
+                      builder: (sure, tap) => Btn('Hoàn tác', small: true, kind: sure ? BtnKind.danger : BtnKind.normal, onTap: tap),
                     ),
                   ],
                 ),
@@ -672,73 +604,50 @@ class _DashboardPageState extends State<DashboardPage> {
           ],
           sub('Ghi tay một khoản'),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(child: DayField('Ngày', _day, (v) => setState(() => _day = v ?? _day))),
               const SizedBox(width: 8),
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  initialValue: _kind,
-                  decoration: const InputDecoration(labelText: 'Loại'),
-                  items: const [
-                    DropdownMenuItem(value: 'in', child: Text('Thu')),
-                    DropdownMenuItem(value: 'out', child: Text('Chi')),
-                  ],
-                  onChanged: (v) => setState(() => _kind = v!),
-                ),
-              ),
+              Expanded(child: Fl('Loại', FlSelect<String>(_kind, const [('in', 'Thu'), ('out', 'Chi')], (v) => setState(() => _kind = v!)))),
             ],
           ),
           const SizedBox(height: 12),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _amount,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [moneyFormatter],
-                  decoration: const InputDecoration(labelText: 'Số tiền'),
-                ),
-              ),
+              Expanded(child: flField(context, 'Số tiền', _amount, kb: TextInputType.number, fmt: [moneyFormatter])),
               const SizedBox(width: 8),
               Expanded(child: SuggestField(_cat, 'Hạng mục', {...rows.map((r) => '${r['category']}')}.toList(), maxLength: 80)),
             ],
           ),
           const SizedBox(height: 12),
-          TextField(
-            controller: _reason,
-            inputFormatters: [LengthLimitingTextInputFormatter(300)],
-            decoration: const InputDecoration(labelText: 'Lý do'),
-          ),
+          flField(context, 'Lý do', _reason, max: 300),
           const SizedBox(height: 12),
-          TextField(
-            controller: _project,
-            inputFormatters: [LengthLimitingTextInputFormatter(120)],
-            decoration: const InputDecoration(labelText: 'Dự án (không bắt buộc)'),
-          ),
+          flField(context, 'Dự án (không bắt buộc)', _project, max: 120),
           const SizedBox(height: 12),
-          OutlinedButton(onPressed: _busy ? null : _saveManual, child: const Text('Ghi')),
+          Btn('Ghi', block: true, onTap: _busy ? null : _saveManual),
         ],
       ),
     );
     final right = BizPanel(
       title: 'Sổ thu chi năm $_year · ${rows.length} khoản',
       child: rows.isEmpty
-          ? Text('Chưa có khoản nào.', style: TextStyle(color: n.mut))
-          : Column(
-              children: [for (final r in rows) CashRowTile(r, key: ValueKey(r['id']), showDay: true, onDelete: r['source'] == 'contract' ? null : () => _post('/api/cash/${r['id']}/delete'))],
-            ),
+          ? Padding(padding: const EdgeInsets.symmetric(vertical: 11), child: Text('Chưa có khoản nào.', style: TextStyle(color: n.mut)))
+          : cashList(context, [for (final r in rows) CashRowTile(r, key: ValueKey(r['id']), showDay: true, onDelete: r['source'] == 'contract' ? null : () => _post('/api/cash/${r['id']}/delete'))]),
     );
     return [
-      w >= 900
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(width: 400, child: left),
-                const SizedBox(width: 16),
-                Expanded(child: right),
-              ],
+      MediaQuery.sizeOf(context).width > 1100
+          ? LayoutBuilder(
+              builder: (context, c) => Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: ((c.maxWidth - 16) / 2).clamp(300.0, 420.0), child: left),
+                  const SizedBox(width: 16),
+                  Expanded(child: right),
+                ],
+              ),
             )
-          : Column(children: [left, const SizedBox(height: 16), right]),
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [left, const SizedBox(height: 16), right]),
     ];
   }
 
@@ -759,85 +668,63 @@ class _ImportPreview extends StatelessWidget {
     final errors = (p['errors'] as List).cast<Map>();
     final count = p['count'] as int;
     final totals = p['totals'] as Map;
-    return AlertDialog(
-      title: Row(
-        children: [
-          const Icon(Icons.upload, size: 20),
-          const SizedBox(width: 8),
-          Expanded(child: Text('Xem trước: $name', overflow: TextOverflow.ellipsis)),
-        ],
-      ),
-      content: SizedBox(
-        width: 640,
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            Text.rich(
-              TextSpan(
-                children: [
-                  const TextSpan(text: 'Đọc được '),
-                  TextSpan(
-                    text: '$count',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const TextSpan(text: ' dòng · thu '),
-                  TextSpan(
-                    text: vnd(totals['in'] as num),
-                    style: TextStyle(fontWeight: FontWeight.w700, color: n.good),
-                  ),
-                  const TextSpan(text: ' · chi '),
-                  TextSpan(
-                    text: vnd(totals['out'] as num),
-                    style: TextStyle(fontWeight: FontWeight.w700, color: n.bad),
-                  ),
-                  if (errors.isNotEmpty)
-                    TextSpan(
-                      text: ' · ${errors.length} dòng bỏ qua',
-                      style: TextStyle(color: n.bad),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            for (final r in (p['preview'] as List).cast<Map>()) CashRowTile(r, showDay: true, signed: false),
-            if (errors.isNotEmpty)
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                title: Text('Dòng bị bỏ qua', style: TextStyle(color: n.bad)),
-                children: [
-                  for (final x in errors)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text('Dòng ${x['line']}: ${x['error']}', style: TextStyle(color: n.faint, fontSize: 13)),
-                    ),
-                ],
-              ),
-          ],
+    return ModalBody(
+      title: 'Xem trước: $name',
+      icon: 'upload',
+      children: [
+        const SizedBox(height: 12),
+        Text.rich(
+          TextSpan(
+            children: [
+              const TextSpan(text: 'Đọc được '),
+              TextSpan(text: '$count', style: const TextStyle(fontWeight: FontWeight.w700)),
+              const TextSpan(text: ' dòng · thu '),
+              TextSpan(text: vnd(totals['in'] as num), style: TextStyle(fontWeight: FontWeight.w700, color: n.good)),
+              const TextSpan(text: ' · chi '),
+              TextSpan(text: vnd(totals['out'] as num), style: TextStyle(fontWeight: FontWeight.w700, color: n.bad)),
+              if (errors.isNotEmpty) TextSpan(text: ' · ${errors.length} dòng bỏ qua', style: TextStyle(color: n.bad)),
+            ],
+          ),
+          style: TextStyle(color: n.tx),
         ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Huỷ')),
-        FilledButton(onPressed: count > 0 ? () => Navigator.pop(context, true) : null, child: Text('Lưu $count dòng')),
+        const SizedBox(height: 8),
+        for (final r in (p['preview'] as List).cast<Map>()) CashRowTile(r, showDay: true, signed: false),
+        if (errors.isNotEmpty)
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: Text('Dòng bị bỏ qua', style: TextStyle(color: n.bad)),
+            children: [
+              for (final x in errors)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('Dòng ${x['line']}: ${x['error']}', style: TextStyle(color: n.faint, fontSize: 13)),
+                ),
+            ],
+          ),
+        formActions([
+          Btn('Huỷ', onTap: () => Navigator.pop(context, false)),
+          Btn('Lưu $count dòng', kind: BtnKind.primary, onTap: count > 0 ? () => Navigator.pop(context, true) : null),
+        ]),
       ],
     );
   }
 }
 
-/// Dòng danh sách nhỏ (.bigr).
+/// Dòng danh sách nhỏ .bigr (đệm 7 4, chữ 13, kẻ dưới mờ; dòng cuối không kẻ).
 class _BigRow extends StatelessWidget {
-  const _BigRow({this.lead, required this.title, this.sub, required this.value, this.color});
+  const _BigRow({this.lead, required this.title, this.sub, required this.value, this.color, this.line = true});
   final Widget? lead;
   final String title, value;
   final String? sub;
   final Color? color;
+  final bool line;
+  _BigRow last() => _BigRow(lead: lead, title: title, sub: sub, value: value, color: color, line: false);
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: n.line.withValues(alpha: .5))),
-      ),
+      decoration: BoxDecoration(border: line ? Border(bottom: BorderSide(color: n.line.withValues(alpha: .5))) : null),
       child: Row(
         children: [
           if (lead != null) ...[lead!, const SizedBox(width: 10)],
@@ -845,34 +732,20 @@ class _BigRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                ),
-                if (sub != null)
-                  Text(
-                    sub!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: n.mut, fontSize: 12),
-                  ),
+                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: n.tx)),
+                if (sub != null) Text(sub!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: n.mut, fontSize: 11)),
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          Text(
-            value,
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: color, fontFeatures: const [FontFeature.tabularFigures()]),
-          ),
+          const SizedBox(width: 10),
+          Text(value, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: color ?? n.tx, fontFeatures: const [FontFeature.tabularFigures()])),
         ],
       ),
     );
   }
 }
 
-/// Ô nhỏ trong khung "Hôm nay".
+/// Ô nhỏ trong khung "Hôm nay" (.today-p div).
 class _Mini extends StatelessWidget {
   const _Mini(this.value, this.label);
   final String value, label;
@@ -885,7 +758,7 @@ class _Mini extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(value, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+          Text(value, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: n.tx, height: 1.25)),
           Text(label, style: TextStyle(color: n.mut, fontSize: 12)),
         ],
       ),
@@ -893,7 +766,7 @@ class _Mini extends StatelessWidget {
   }
 }
 
-/// Thanh ngang theo hạng mục (.hbars): nhãn · thanh · số tiền; chạm / rê để xem chi tiết.
+/// Thanh ngang theo hạng mục (.hbars): nhãn (≤130) · thanh cao 10 · số tiền (70); chạm / rê để xem chi tiết.
 class HBars extends StatelessWidget {
   const HBars(this.rows, this.color, this.total, {super.key});
   final List<(String, num, int)> rows;
@@ -902,61 +775,58 @@ class HBars extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    if (rows.isEmpty) return Text('Chưa có dữ liệu.', style: TextStyle(color: n.mut));
+    if (rows.isEmpty) return Padding(padding: const EdgeInsets.symmetric(vertical: 11), child: Text('Chưa có dữ liệu.', style: TextStyle(color: n.mut)));
     final max = rows.map((r) => r.$2).fold<num>(1, math.max);
-    return Column(
-      children: [
-        for (final (l, v, cnt) in rows)
-          Tooltip(
-            triggerMode: TooltipTriggerMode.tap,
-            message: '$l\n${vnd(v)}${total > 0 ? ' · ${(v / total * 100).round()}%' : ''}${cnt > 0 ? ' · $cnt khoản' : ''}',
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 120,
-                    child: Text(l, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Container(
-                      height: 10,
-                      alignment: Alignment.centerLeft,
-                      decoration: BoxDecoration(
-                        color: n.tx.withValues(alpha: .05),
-                        borderRadius: const BorderRadius.horizontal(right: Radius.circular(4)),
+    // grid-template-columns: minmax(0,130px) 1fr 70px; gap 10 (không dùng LayoutBuilder: khung nằm trong IntrinsicHeight)
+    const lw = 130.0;
+    return Builder(
+      builder: (context) {
+        return Column(
+          children: [
+            for (final (i, (l, v, cnt)) in rows.indexed)
+              Tooltip(
+                triggerMode: TooltipTriggerMode.tap,
+                message: '$l\n${vnd(v)}${total > 0 ? ' · ${(v / total * 100).round()}%' : ''}${cnt > 0 ? ' · $cnt khoản' : ''}',
+                child: Padding(
+                  padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: lw,
+                        child: Text(l, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: n.tx)),
                       ),
-                      child: FractionallySizedBox(
-                        widthFactor: math.max(1.5, v / max * 100) / 100,
+                      const SizedBox(width: 10),
+                      Expanded(
                         child: Container(
-                          decoration: BoxDecoration(
-                            color: color,
-                            borderRadius: const BorderRadius.horizontal(right: Radius.circular(4)),
+                          height: 10,
+                          alignment: Alignment.centerLeft,
+                          decoration: BoxDecoration(color: n.tx.withValues(alpha: .05), borderRadius: const BorderRadius.horizontal(right: Radius.circular(4))),
+                          child: FractionallySizedBox(
+                            widthFactor: math.max(1.5, v / max * 100) / 100,
+                            child: Container(
+                              decoration: BoxDecoration(color: color, borderRadius: const BorderRadius.horizontal(right: Radius.circular(4))),
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                      const SizedBox(width: 10),
+                      SizedBox(
+                        width: 70,
+                        child: Text(vndShort(v), textAlign: TextAlign.right, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: n.tx, fontFeatures: const [FontFeature.tabularFigures()])),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 10),
-                  SizedBox(
-                    width: 64,
-                    child: Text(
-                      vndShort(v),
-                      textAlign: TextAlign.right,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ),
-      ],
+          ],
+        );
+      },
     );
   }
 }
 
-/// Biểu đồ cột theo tháng (một hoặc nhiều dãy), vẽ tay như barChart của web; chạm / rê từng tháng để xem số.
+/// Biểu đồ cột theo tháng như barChart() của web: SVG khung 640×[height] co giãn theo bề rộng (chữ co theo),
+/// lưới mờ, cột bo đầu 4; chạm / rê từng tháng để xem số.
 class BarChart extends StatelessWidget {
   const BarChart({super.key, required this.labels, required this.series, this.height = 220, required this.tipLabel});
   final List<String> labels;
@@ -967,59 +837,63 @@ class BarChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    final g = _BarPainter(labels, series, n.line, n.faint);
+    final g = _BarPainter(labels, series, n.tx.withValues(alpha: .08), n.tx.withValues(alpha: .25), n.faint);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (series.length > 1)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Wrap(
-              spacing: 14,
-              children: [
-                for (final (name, c, _) in series)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(3)),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(name, style: TextStyle(fontSize: 12, color: n.mut)),
-                    ],
-                  ),
-              ],
+          Transform.translate(
+            offset: const Offset(0, -4),
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Wrap(
+                spacing: 16,
+                children: [
+                  for (final (name, c, _) in series)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(width: 10, height: 10, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(3))),
+                        const SizedBox(width: 6),
+                        Text(name, style: TextStyle(fontSize: 13, color: n.mut)),
+                      ],
+                    ),
+                ],
+              ),
             ),
           ),
-        SizedBox(
-          height: height,
-          child: Semantics(
-            label: series.map((x) => x.$1).join(', '),
-            child: Stack(
-              children: [
-                Positioned.fill(child: CustomPaint(painter: g)),
-                Positioned.fill(
-                  left: _BarPainter.l,
-                  right: _BarPainter.r,
-                  top: _BarPainter.tp,
-                  bottom: _BarPainter.bt,
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < labels.length; i++)
-                        Expanded(
-                          child: Tooltip(
-                            triggerMode: TooltipTriggerMode.tap,
-                            message: [tipLabel(i), for (final (name, _, v) in series) '$name: ${vnd(i < v.length ? v[i] : 0)}'].join('\n'),
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                    ],
-                  ),
+        AspectRatio(
+          aspectRatio: _BarPainter.vw / height,
+          child: Builder(
+            builder: (context) {
+              const l = _BarPainter.l, r = _BarPainter.r, tp = _BarPainter.tp, bt = _BarPainter.bt;
+              return Semantics(
+                label: series.map((x) => x.$1).join(', '),
+                child: Stack(
+                  children: [
+                    Positioned.fill(child: CustomPaint(painter: g)),
+                    // vùng cột: lề trái l, phải r, trên tp, dưới bt trong khung 640×height (co theo bề rộng)
+                    FractionallySizedBox(
+                      widthFactor: (_BarPainter.vw - l - r) / _BarPainter.vw,
+                      heightFactor: (height - tp - bt) / height,
+                      alignment: const Alignment(2 * l / (l + r) - 1, 2 * tp / (tp + bt) - 1),
+                      child: Row(
+                        children: [
+                          for (var i = 0; i < labels.length; i++)
+                            Expanded(
+                              child: Tooltip(
+                                triggerMode: TooltipTriggerMode.tap,
+                                message: [tipLabel(i), for (final (name, _, v) in series) '$name: ${vnd(i < v.length ? v[i] : 0)}'].join('\n'),
+                                child: const _Hit(),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           ),
         ),
       ],
@@ -1027,12 +901,29 @@ class BarChart extends StatelessWidget {
   }
 }
 
+/// Ô bắt chuột của một tháng: rê vào thì nền mờ 5% (.chart .hit:hover).
+class _Hit extends StatefulWidget {
+  const _Hit();
+  @override
+  State<_Hit> createState() => _HitState();
+}
+
+class _HitState extends State<_Hit> {
+  bool _h = false;
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => setState(() => _h = true),
+    onExit: (_) => setState(() => _h = false),
+    child: ColoredBox(color: _h ? context.neo.tx.withValues(alpha: .05) : Colors.transparent, child: const SizedBox.expand()),
+  );
+}
+
 class _BarPainter extends CustomPainter {
-  _BarPainter(this.labels, this.series, this.grid, this.text);
+  _BarPainter(this.labels, this.series, this.grid, this.base, this.text);
   final List<String> labels;
   final List<(String, Color, List<num>)> series;
-  final Color grid, text;
-  static const l = 52.0, r = 8.0, tp = 10.0, bt = 24.0;
+  final Color grid, base, text;
+  static const vw = 640.0, l = 52.0, r = 8.0, tp = 10.0, bt = 24.0;
 
   /// Bước lưới "đẹp" (1, 2, 2.5, 5, 10 × 10^k) và đỉnh trục, giống web.
   static (double, double) scale(num maxV) {
@@ -1043,23 +934,28 @@ class _BarPainter extends CustomPainter {
     return (step, step * (max / step).ceil());
   }
 
+  /// Chữ `text` của SVG: [at] là điểm chân chữ (baseline).
   void _text(Canvas c, String s, Offset at, TextAlign align) {
     final tp = TextPainter(
       text: TextSpan(
         text: s,
-        style: TextStyle(color: text, fontSize: 11),
+        style: TextStyle(color: text, fontSize: 11, fontFamily: 'BeVietnamPro', fontFeatures: const [FontFeature.tabularFigures()]),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
     final dx = align == TextAlign.right ? at.dx - tp.width : (align == TextAlign.center ? at.dx - tp.width / 2 : at.dx);
-    tp.paint(c, Offset(dx, at.dy - tp.height + 3));
+    tp.paint(c, Offset(dx, at.dy - tp.computeDistanceToActualBaseline(TextBaseline.alphabetic)));
   }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
+    canvas.save();
+    final k = size.width / vw;
+    canvas.scale(k);
+    final w = vw, h = size.height / k;
     final (step, top) = scale(series.expand((s) => s.$3).fold<num>(0, math.max));
     double y(num v) => tp + (h - tp - bt) * (1 - v / top);
+    canvas.drawLine(Offset(l, y(0)), Offset(w - r, y(0)), Paint()..color = base..strokeWidth = 1);
     final line = Paint()
       ..color = grid
       ..strokeWidth = 1;
@@ -1067,13 +963,13 @@ class _BarPainter extends CustomPainter {
       canvas.drawLine(Offset(l, y(v)), Offset(w - r, y(v)), line);
       _text(canvas, vndShort(v), Offset(l - 6, y(v) + 4), TextAlign.right);
     }
-    final n = labels.length, k = series.length;
+    final n = labels.length, ks = series.length;
     final band = (w - l - r) / n;
     const gap = 2.0;
-    final bw = math.max(1.0, math.min(18.0, (band * .7 - gap * (k - 1)) / k));
+    final bw = math.max(1.0, math.min(18.0, (band * .7 - gap * (ks - 1)) / ks));
     for (var i = 0; i < n; i++) {
-      final x0 = l + band * i + (band - (bw * k + gap * (k - 1))) / 2;
-      for (var j = 0; j < k; j++) {
+      final x0 = l + band * i + (band - (bw * ks + gap * (ks - 1))) / 2;
+      for (var j = 0; j < ks; j++) {
         final vals = series[j].$3;
         final v = i < vals.length ? vals[i] : 0;
         final bh = math.max(0.0, y(0) - y(v));
@@ -1084,8 +980,9 @@ class _BarPainter extends CustomPainter {
       }
       _text(canvas, labels[i], Offset(l + band * i + band / 2, h - 6), TextAlign.center);
     }
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_BarPainter o) => o.series != series || o.grid != grid || o.text != text;
+  bool shouldRepaint(_BarPainter o) => o.series != series || o.grid != grid || o.text != text || o.base != base;
 }
