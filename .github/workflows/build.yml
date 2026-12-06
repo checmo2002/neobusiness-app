@@ -3,7 +3,11 @@
 # kèm latest.json để app tự cập nhật (lib/update.dart). Tag có dấu "-" là pre-release: app không nhận.
 # Khoá ký Android: secrets ANDROID_KEYSTORE_B64 (base64 của tệp .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
 name: build
-on: [push, workflow_dispatch]
+on:
+  push:
+  workflow_dispatch:
+  release: # tạo bản phát hành trên trang GitHub (Releases → Draft a new release → tag v<phiên bản>) cũng dựng và gắn tệp
+    types: [published]
 permissions:
   contents: read
 jobs:
@@ -80,10 +84,12 @@ jobs:
           [[ "$TAG" == "v$v" || "$TAG" == "v$v-"* ]] || { echo "::error::tag $TAG không khớp version: $v trong pubspec.yaml"; exit 1; }
           git fetch -q origin "+refs/tags/$TAG:refs/tags/$TAG"
           notes=$(git tag -l --format='%(contents)' "$TAG"); [ -n "$notes" ] || notes="NeoBusiness $v"
+          [ "$GITHUB_EVENT_NAME" = release ] && notes=$(gh release view "$TAG" --json body --jq .body) && [ -n "$notes" ] || true; [ -n "$notes" ] || notes="NeoBusiness $v"
           python3 tool/latest_json.py dist "$TAG" "$GITHUB_REPOSITORY" "$notes" > dist/latest.json
           cat dist/latest.json
           pre=; [[ "$TAG" == *-* ]] && pre=--prerelease
-          gh release create "$TAG" dist/* --title "NeoBusiness $v" --notes "$notes" $pre
+          if gh release view "$TAG" >/dev/null 2>&1; then gh release upload "$TAG" dist/* --clobber # đã tạo sẵn trên trang GitHub
+          else gh release create "$TAG" dist/* --title "NeoBusiness $v" --notes "$notes" $pre; fi
   # macOS chỉ dựng khi phát hành (máy macOS của GitHub hay phải xếp hàng lâu), rồi gắn zip vào bản phát hành đã tạo.
   # latest.json không có mục macos: app trên Mac mở trang bản phát hành (page) để tải.
   macos:
