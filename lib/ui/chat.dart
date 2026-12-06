@@ -1518,7 +1518,7 @@ class _MessageTileState extends State<MessageTile> {
                   ),
                 ),
               ),
-              if (roleStyles.containsKey(u.position)) RoleIcon(u.position),
+              if (u.bot) const AiTag() else if (roleStyles.containsKey(u.position)) RoleIcon(u.position),
               Text(hhmm(m.at), style: TextStyle(color: n.faint, fontSize: 12)),
               if (m.pinned)
                 Row(
@@ -1568,36 +1568,13 @@ class _MessageTileState extends State<MessageTile> {
                 runSpacing: 4,
                 children: [
                   for (final e in rx.entries)
-                    Tooltip(
-                      message: e.value.map((id) => store.userById(id).name).join(', '),
-                      child: Hover(
-                        builder: (h) {
-                          final on = e.value.contains(store.myId);
-                          return GestureDetector(
-                            onTap: () => widget.onAct(e.key),
-                            child: Container(
-                              height: 26,
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                              decoration: BoxDecoration(
-                                color: on ? Color.alphaBlend(n.acc.withValues(alpha: .14), n.card2) : n.card2,
-                                borderRadius: BorderRadius.circular(13),
-                                border: Border.all(color: on || h ? n.acc : n.line),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                spacing: 4,
-                                children: [
-                                  Text(e.key, style: const TextStyle(fontSize: 14)),
-                                  Text(
-                                    '${e.value.length}',
-                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: n.tx),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
+                    _RxChip(
+                      key: ValueKey(e.key),
+                      emoji: e.key,
+                      count: e.value.length,
+                      mine: e.value.contains(store.myId),
+                      who: e.value.map((id) => store.userById(id).name).join(', '),
+                      onTap: () => widget.onAct(e.key),
                     ),
                 ],
               ),
@@ -2224,6 +2201,113 @@ class FileView extends StatelessWidget {
                 if (RegExp(r'pdf|text/plain').hasMatch(mime)) IconBox('expand', tip: 'Xem', iconSize: 16, onTap: () => _open(context)),
                 IconBox('download', tip: 'Tải về', iconSize: 16, onTap: () => _download(context, store, f)),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Ô cảm xúc dưới tin nhắn, có chuyển động: hiện ra thì nảy, đổi số thì emoji bật lên và số trượt,
+/// rê chuột thì nhấc nhẹ, bấm thì lún xuống.
+class _RxChip extends StatefulWidget {
+  const _RxChip({super.key, required this.emoji, required this.count, required this.mine, required this.who, required this.onTap});
+  final String emoji;
+  final int count;
+  final bool mine;
+  final String who;
+  final VoidCallback onTap;
+  @override
+  State<_RxChip> createState() => _RxChipState();
+}
+
+class _RxChipState extends State<_RxChip> with TickerProviderStateMixin {
+  late final _enter = AnimationController(vsync: this, duration: const Duration(milliseconds: 420))..forward();
+  late final _pop = AnimationController(vsync: this, duration: const Duration(milliseconds: 380));
+  bool _hover = false, _down = false, _up = true;
+
+  @override
+  void didUpdateWidget(_RxChip old) {
+    super.didUpdateWidget(old);
+    if (old.count != widget.count) {
+      _up = widget.count > old.count;
+      _pop.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _enter.dispose();
+    _pop.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final n = context.neo;
+    final on = widget.mine;
+    return Tooltip(
+      message: widget.who,
+      child: ScaleTransition(
+        scale: CurvedAnimation(parent: _enter, curve: Curves.elasticOut),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: GestureDetector(
+            onTapDown: (_) => setState(() => _down = true),
+            onTapCancel: () => setState(() => _down = false),
+            onTapUp: (_) => setState(() => _down = false),
+            onTap: widget.onTap,
+            child: AnimatedScale(
+              scale: _down ? .9 : (_hover ? 1.06 : 1),
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOut,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                height: 26,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: BoxDecoration(
+                  color: on ? Color.alphaBlend(n.acc.withValues(alpha: .14), n.card2) : n.card2,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: on || _hover ? n.acc : n.line),
+                  boxShadow: _hover ? [BoxShadow(color: n.acc.withValues(alpha: .25), blurRadius: 8)] : const [],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
+                  children: [
+                    AnimatedBuilder(
+                      animation: _pop, // emoji nảy 1 → 1.35 → 1 khi số đổi; to và nghiêng nhẹ khi rê chuột
+                      builder: (_, child) {
+                        final t = _pop.value;
+                        final bump = t == 0 ? 0.0 : (t < .4 ? t / .4 : 1 - (t - .4) / .6) * .35;
+                        return Transform.scale(scale: 1 + bump + (_hover ? .12 : 0), child: Transform.rotate(angle: (_hover ? -.12 : 0) + bump * .4, child: child));
+                      },
+                      child: Text(widget.emoji, style: const TextStyle(fontSize: 14)),
+                    ),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      transitionBuilder: (c, a) {
+                        final inc = c.key == ValueKey(widget.count);
+                        final from = Offset(0, (inc ? 1 : -1) * (_up ? .7 : -.7));
+                        return ClipRect(
+                          child: SlideTransition(
+                            position: Tween(begin: from, end: Offset.zero).animate(a),
+                            child: FadeTransition(opacity: a, child: c),
+                          ),
+                        );
+                      },
+                      child: Text(
+                        '${widget.count}',
+                        key: ValueKey(widget.count),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: n.tx),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

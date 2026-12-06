@@ -277,3 +277,31 @@ const positions = {
   'chu_tich': 'Chủ tịch', 'pho_chu_tich': 'Phó Chủ tịch', 'tong_giam_doc': 'Tổng Giám đốc', 'pho_tong_giam_doc': 'Phó Tổng Giám đốc', 'thanh_vien_bld': 'Thành viên Ban lãnh đạo',
   'truong_phong': 'Trưởng phòng', 'pho_phong': 'Phó phòng', 'truong_nhom': 'Trưởng nhóm', 'nhan_vien': 'Nhân viên',
 };
+
+/// Nhãn "AI" cho tài khoản trợ lý (Neox, `bot: true`), để không lẫn với người thật.
+class AiTag extends StatelessWidget {
+  const AiTag({super.key, this.small = false});
+  final bool small;
+  @override
+  Widget build(BuildContext context) {
+    final fs = small ? 9.5 : 10.5;
+    return Tooltip(
+      message: 'Trợ lý AI, không phải người thật',
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: small ? 4 : 5, vertical: 1),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xFF7C5CFF), Color(0xFF2FB8E8)]),
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 2,
+          children: [
+            NeoIcon('sparkle', size: fs + 1.5, color: Colors.white, stroke: 2.2),
+            Text('AI', style: TextStyle(fontSize: fs, height: 1.25, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: .3)),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -96,6 +96,9 @@ bool _homeMode(Store s) => s.section == 'home' || s.section == 'dm';
 
 /// Khung chính, giống renderShell() của web. Máy tính: cột biểu tượng | cột kênh | nội dung (| thành viên), thẻ cá nhân nổi ở góc dưới.
 /// Điện thoại (≤ 760px): thanh dưới 5 mục + bảng "Thêm"; chat là danh sách kênh, chạm vào thì mở chat toàn màn hình.
+/// Bề rộng khung bên (danh sách kênh): người dùng muốn rộng hơn web (260) cho dễ thao tác.
+const sideW = 320.0;
+
 class HomeScreen extends StatelessWidget {
   const HomeScreen(this.store, this.voice, {super.key});
   final Store store;
@@ -136,7 +139,7 @@ class HomeScreen extends StatelessWidget {
                 children: [
                   SectionRail(store, dockPad: dock, onGo: _go),
                   Container(
-                    width: 260,
+                    width: sideW,
                     padding: EdgeInsets.only(bottom: dock - 8),
                     decoration: BoxDecoration(
                       color: n.side,
@@ -151,7 +154,7 @@ class HomeScreen extends StatelessWidget {
               Positioned(
                 left: 8,
                 bottom: 8,
-                width: 76 + 260 - 16,
+                width: 76 + sideW - 16,
                 child: MeDock(store, voice, onOpen: () => _voice(context, voice.chId!, wide: true, join: false), powered: !low),
               ),
             ],
@@ -1936,27 +1939,28 @@ class MembersPane extends StatelessWidget {
               ],
             ),
           ),
-          for (final r in positions.keys)
-            if (people.any((u) => u.position == r)) ...[
+          for (final r in [...positions.keys, '#ai'])
+            if (people.any((u) => r == '#ai' ? u.bot : (!u.bot && u.position == r))) ...[
               Padding(
                 padding: const EdgeInsets.only(top: 16, bottom: 4),
                 child: Row(
                   children: [
-                    if (roleStyles[r] != null) ...[RoleIcon(r, size: 14), const SizedBox(width: 6)],
+                    if (r == '#ai') ...[NeoIcon('sparkle', size: 14, color: const Color(0xFF8B74FF)), const SizedBox(width: 6)] else if (roleStyles[r] != null) ...[RoleIcon(r, size: 14), const SizedBox(width: 6)],
                     Flexible(
                       child: Text(
-                        '${positions[r]!.toUpperCase()} — ${people.where((u) => u.position == r).length}',
+                        r == '#ai' ? 'TRỢ LÝ AI — ${people.where((u) => u.bot).length}' : '${positions[r]!.toUpperCase()} — ${people.where((u) => !u.bot && u.position == r).length}',
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: .66, color: n.faint),
                       ),
                     ),
                   ],
                 ),
               ),
-              for (final u in people.where((u) => u.position == r).toList()..sort((a, b) => (s.online.contains(b.id) ? 1 : 0) - (s.online.contains(a.id) ? 1 : 0)))
+              for (final u in people.where((u) => r == '#ai' ? u.bot : (!u.bot && u.position == r)).toList()..sort((a, b) => (s.online.contains(b.id) ? 1 : 0) - (s.online.contains(a.id) ? 1 : 0)))
                 Builder(
                   builder: (context) {
                     final on = s.online.contains(u.id);
-                    final sub = deptName(u.deptId).isNotEmpty ? deptName(u.deptId) : positions[u.position] ?? '';
+                    final dn = deptName(u.deptId).isNotEmpty ? deptName(u.deptId) : positions[u.position] ?? '';
+                    final sub = u.bot ? 'Trợ lý AI${dn.isEmpty ? '' : ' · $dn'}' : dn;
                     return Transform.translate(
                       offset: const Offset(-6, 0),
                       child: Hover(
@@ -1986,7 +1990,7 @@ class MembersPane extends StatelessWidget {
                                             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, height: 1.3, color: on ? n.tx : n.mut),
                                           ),
                                         ),
-                                        if (roleStyles[u.position] != null) ...[const SizedBox(width: 4), RoleIcon(u.position, size: 14)],
+                                        if (u.bot) ...[const SizedBox(width: 5), const AiTag(small: true)] else if (roleStyles[u.position] != null) ...[const SizedBox(width: 4), RoleIcon(u.position, size: 14)],
                                       ],
                                     ),
                                     Text(

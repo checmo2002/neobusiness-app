@@ -205,11 +205,12 @@ class _ProfileCard extends StatelessWidget {
                   const SizedBox(height: 8),
                   Row(spacing: 6, children: [
                     Flexible(child: Text(u.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
-                    RoleIcon(u.position, size: 20),
+                    if (u.bot) const AiTag() else RoleIcon(u.position, size: 20),
                   ]),
                   const SizedBox(height: 8),
                   Wrap(spacing: 6, runSpacing: 6, children: [
-                    if (positions[u.position] != null) chip(RoleIcon(u.position), positions[u.position]!, role: true),
+                    if (u.bot) chip(NeoIcon('sparkle', size: 14, color: const Color(0xFF8B74FF)), 'Trợ lý AI · không phải người thật')
+                    else if (positions[u.position] != null) chip(RoleIcon(u.position), positions[u.position]!, role: true),
                     if (dept != null) chip(Dav(s, dept, size: 16, radius: 5), '${dept['name']}'),
                     if (u.j['isAdmin'] == true) chip(NeoIcon('shield', size: 14, color: n.mut), 'Quản trị'),
                   ]),
