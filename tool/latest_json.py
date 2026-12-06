@@ -20,7 +20,7 @@ def manifest(folder, tag, repo, notes):
         data = open(os.path.join(folder, name), 'rb').read()
         out[kind] = {'url': f'https://github.com/{repo}/releases/download/{tag}/{name}',
                      'sha256': hashlib.sha256(data).hexdigest(), 'size': len(data)}
-    assert 'windows' in out and 'android' in out, 'thiếu bộ cài Windows hoặc APK'
+    assert 'windows' in out, 'thiếu bộ cài Windows' # APK chỉ có khi đã ký bằng khoá của app Android cũ
     return out
 
 

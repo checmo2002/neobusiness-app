@@ -15,7 +15,7 @@ AppVersion={#AppVer}
 AppVerName={#App} {#AppVer}
 AppPublisher=NEOWORLD
 AppCopyright=© NEOWORLD
-UninstallDisplayName={#App} (app mới)
+UninstallDisplayName={#App}
 DefaultDirName={localappdata}\Programs\NeoBusinessApp
 DisableDirPage=yes
 DisableProgramGroupPage=yes
@@ -52,8 +52,8 @@ Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ign
 
 [Icons]
 ; AUMID trên lối tắt: thông báo Windows (lib/notify.dart) hiện đúng tên và biểu tượng
-Name: "{autoprograms}\{#App} (app mới)"; Filename: "{app}\{#Exe}"; AppUserModelID: "{#Aumid}"
-Name: "{autodesktop}\{#App} (app mới)"; Filename: "{app}\{#Exe}"; AppUserModelID: "{#Aumid}"; Tasks: desktopicon
+Name: "{autoprograms}\{#App}"; Filename: "{app}\{#Exe}"; AppUserModelID: "{#Aumid}"
+Name: "{autodesktop}\{#App}"; Filename: "{app}\{#Exe}"; AppUserModelID: "{#Aumid}"; Tasks: desktopicon
 
 [Registry]
 ; mở app bằng link neobusiness://…
