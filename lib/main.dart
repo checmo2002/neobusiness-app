@@ -1,3 +1,5 @@
+import 'dart:ui' show AppExitResponse;
+
 import 'package:app_links/app_links.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -34,7 +36,15 @@ Future<void> main() async {
   // link mời / đặt lại mật khẩu / đăng nhập QR mở app (lúc khởi động và khi đang chạy)
   _links = DeepLinks(store)..start(AppLinks().uriLinkStream);
   // cửa sổ đang được xem thì không bật thông báo cho cuộc trò chuyện đang mở
-  _life = AppLifecycleListener(onStateChange: (st) => store.focused = st == AppLifecycleState.resumed);
+  _life = AppLifecycleListener(
+    onStateChange: (st) => store.focused = st == AppLifecycleState.resumed,
+    // đóng app khi đang trong phòng: rời phòng và gửi nốt đoạn ghi âm AI (chờ tối đa vài giây)
+    onExitRequested: () async {
+      await voice.leave().timeout(const Duration(seconds: 3), onTimeout: () {});
+      await voice.recFlush?.timeout(const Duration(seconds: 8), onTimeout: () {});
+      return AppExitResponse.exit;
+    },
+  );
   watchRequests(store); // báo "đơn đã duyệt / bị từ chối" kể cả khi chưa mở mục Đơn từ
   store.start();
 }

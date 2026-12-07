@@ -8,6 +8,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   desktop_drop
   flutter_webrtc
   pasteboard
+  record_windows
   url_launcher_windows
 )
 

@@ -1392,7 +1392,7 @@ class ChannelSidebar extends StatelessWidget {
       );
     }
     final key = 'c:${ch.id}';
-    return _Ch(icon: 'hash', label: ch.name, on: store.section == 'chat' && store.conv == key, unread: store.unread[key] ?? 0, onTap: () => onOpen(key));
+    return _Ch(icon: ch.j['ai'] == true ? 'sparkle' : 'hash', label: ch.name, on: store.section == 'chat' && store.conv == key, unread: store.unread[key] ?? 0, onTap: () => onOpen(key));
   }
 
   /// teamsSection(): đầu mục có khiên (truy cập khẩn cấp) và +, mỗi nhóm một tiêu đề có biểu tượng màu và bánh răng.

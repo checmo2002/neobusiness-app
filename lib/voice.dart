@@ -2,15 +2,51 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'api.dart' show ApiError;
 import 'sfx.dart';
 import 'store.dart';
+
+/// Một phiên ghi âm AI trên máy này: mốc 0 theo đồng hồ máy (now - elapsed của máy chủ), số đoạn, PCM của đoạn đang ghi.
+class _Take {
+  _Take(this.id, this.t0);
+  final String id;
+  final int t0;
+  int seq = 0, at = 0;
+  bool spoke = false; // trong đoạn có lúc bật mic
+  final pcm = BytesBuilder();
+  AudioRecorder? mic;
+  StreamSubscription<Uint8List>? sub;
+  Timer? timer;
+}
+
+/// PCM 16-bit 16 kHz mono -> tệp WAV hoàn chỉnh (header 44 byte), máy chủ nhận dạng bằng "RIFF…WAVE".
+Uint8List wav16k(Uint8List pcm) {
+  const rate = 16000;
+  final h = ByteData(44);
+  void str(int o, String s) => s.codeUnits.asMap().forEach((i, c) => h.setUint8(o + i, c));
+  str(0, 'RIFF');
+  h.setUint32(4, 36 + pcm.length, Endian.little);
+  str(8, 'WAVEfmt ');
+  h.setUint32(16, 16, Endian.little);
+  h.setUint16(20, 1, Endian.little); // PCM
+  h.setUint16(22, 1, Endian.little); // mono
+  h.setUint32(24, rate, Endian.little);
+  h.setUint32(28, rate * 2, Endian.little);
+  h.setUint16(32, 2, Endian.little);
+  h.setUint16(34, 16, Endian.little);
+  str(36, 'data');
+  h.setUint32(40, pcm.length, Endian.little);
+  return (BytesBuilder(copy: false)..add(h.buffer.asUint8List())..add(pcm)).takeBytes();
+}
 
 /// Mức chất lượng chia sẻ màn hình, giống web: 720p / 1080p / 2K × 15 / 30 / 60 hình/giây.
 class ShareQ {
@@ -210,8 +246,10 @@ class Voice extends ChangeNotifier {
     }
   }
 
+  bool get _off => muted || deafened || !amSpeaker;
+
   void _applyMute() {
-    final off = muted || deafened || !amSpeaker;
+    final off = _off;
     for (final t in local?.getAudioTracks() ?? <MediaStreamTrack>[]) {
       t.enabled = !off;
     }
@@ -346,6 +384,7 @@ class Voice extends ChangeNotifier {
       _endOut();
     }
     if (notify) store.wsSend({'type': 'voice-leave'});
+    recFlush = _recStop(); // vẫn gửi đoạn cuối: máy chủ còn nhận ~20 giây sau khi dừng
     for (final uid in peers.keys.toList()) {
       await _closePeer(uid);
     }
@@ -388,6 +427,13 @@ class Voice extends ChangeNotifier {
     if (v is Map) {
       v.forEach((k, list) => rosters['$k'] = (list as List).cast<Map>().map((x) => x.cast<String, dynamic>()).toList());
     }
+    recs.clear();
+    final r = b['voiceRec'];
+    if (r is Map) {
+      r.forEach((k, x) {
+        if (x is Map) recs['$k'] = x.cast<String, dynamic>();
+      });
+    }
   }
 
   void _onStore() {
@@ -412,6 +458,126 @@ class Voice extends ChangeNotifier {
   }
 
   String _name(dynamic uid) => uid is int ? store.userById(uid).name : 'Người chủ trì';
+
+  // ---- AI biên bản họp (REC của web): phòng đang ghi âm thì máy này ghi RIÊNG micro của mình, từng đoạn ~45 giây,
+  // mỗi đoạn là một tệp WAV 16 kHz mono hoàn chỉnh, gửi lên máy chủ. Máy chủ chép lời và Neox đăng biên bản.
+  final Map<String, Map<String, dynamic>> recs = {}; // phòng đang ghi (voiceRec): '14' -> {sessionId, elapsed, startedBy, byName}
+  Map<String, dynamic>? recOf(Object? id) => recs['$id'];
+  bool get aiNotes => store.boot['aiNotes'] == true;
+  bool canRecStart(Object? id) => id is int && aiNotes && (isMeeting(id) ? amHost : true);
+  bool canRecStop(Object? id) => id is int && (isMeeting(id) ? amHost || store.me['isAdmin'] == true : true);
+  @visibleForTesting
+  static Duration recChunk = const Duration(seconds: 45);
+  /// Kiểm thử: thay micro thật bằng luồng PCM 16 kHz mono tự tạo.
+  @visibleForTesting
+  static Stream<Uint8List> Function()? fakeMic;
+  _Take? _take;
+  /// Lần gửi đoạn cuối sau khi rời phòng (app chờ nó lúc đóng cửa sổ).
+  Future<void>? recFlush;
+
+  void toggleRec() {
+    if (recOf(chId) != null) {
+      if (!canRecStop(chId)) return toast('Chỉ người chủ trì hoặc quản trị viên được dừng ghi âm');
+      return store.wsSend({'type': 'voice-rec', 'action': 'stop'});
+    }
+    if (!canRecStart(chId)) return toast(aiNotes ? 'Chỉ người chủ trì được bật ghi âm phòng họp' : 'Quản lý nền tảng chưa cài AI biên bản họp');
+    store.wsSend({'type': 'voice-rec', 'action': 'start'});
+  }
+
+  /// voice-state của phòng mình là nguồn sự thật: có phiên mới thì bắt đầu ghi, hết phiên thì dừng và gửi nốt.
+  void _recSync() {
+    final r = confirmed ? recOf(chId) : null;
+    if (r != null && r['sessionId'] != _take?.id) {
+      _recStop();
+      final k = _take = _Take('${r['sessionId']}', DateTime.now().millisecondsSinceEpoch - ((r['elapsed'] ?? 0) as num).toInt());
+      Sfx.play('rec', force: true);
+      toast('Cuộc họp đang được ghi âm để AI viết biên bản (${r['startedBy'] == myId ? 'bạn' : r['byName']} đã bật)');
+      _recStart(k);
+    } else if (r == null && _take != null) {
+      _recStop();
+    }
+  }
+
+  Future<void> _recStart(_Take k) async {
+    if (noMic) return; // chỉ nghe: không có gì để ghi
+    final AudioRecorder? mic = fakeMic == null ? AudioRecorder() : null;
+    try {
+      Stream<Uint8List> pcm;
+      if (mic == null) {
+        pcm = fakeMic!();
+      } else {
+        // micro đã chọn ở Cài đặt: WebRTC và bộ ghi đặt mã thiết bị khác nhau, nên khớp theo tên
+        final label = (await devices()).where((d) => d.kind == 'audioinput' && d.deviceId == pref('mic')).firstOrNull?.label;
+        final dev = label == null ? null : (await mic.listInputDevices()).where((d) => d.label == label).firstOrNull;
+        await mic.ios?.manageAudioSession(false); // phiên âm thanh của cuộc gọi do WebRTC giữ
+        pcm = await mic.startStream(RecordConfig(
+          encoder: AudioEncoder.pcm16bits,
+          sampleRate: 16000,
+          numChannels: 1,
+          device: dev,
+          echoCancel: true,
+          noiseSuppress: true,
+          autoGain: true,
+          audioInterruption: AudioInterruptionMode.none,
+          androidConfig: const AndroidRecordConfig(audioSource: AndroidAudioSource.voiceCommunication, manageBluetooth: false),
+        ));
+      }
+      if (_take != k) {
+        mic?.dispose(); // đã dừng trong lúc mở micro
+        return;
+      }
+      k.mic = mic;
+      k.at = DateTime.now().millisecondsSinceEpoch;
+      k.spoke = !_off;
+      // tắt mic / tắt loa / chế độ nghe: thay bằng im lặng, như luồng WebRTC bị tắt trên web (không lọt tiếng lúc tắt mic)
+      k.sub = pcm.listen((b) {
+        if (_off) {
+          k.pcm.add(Uint8List(b.length));
+        } else {
+          k.spoke = true;
+          k.pcm.add(b);
+        }
+      }, onError: (_) {});
+      k.timer = Timer.periodic(recChunk, (_) => _cut(k));
+    } catch (e) {
+      mic?.dispose();
+      if (_take == k) toast('Không ghi được micro của bạn cho biên bản AI: $e');
+    }
+  }
+
+  /// Cắt đoạn hiện tại thành một tệp WAV và gửi lên (bỏ đoạn mà mình tắt mic suốt: đỡ tiền chép lời, tránh AI "nghe nhầm" im lặng).
+  Future<void>? _cut(_Take k) {
+    final pcm = k.pcm.takeBytes(), at = k.at, spoke = k.spoke, seq = k.seq++;
+    k.at = DateTime.now().millisecondsSinceEpoch;
+    k.spoke = !_off;
+    return spoke && pcm.length >= 3200 ? _upload(k.id, seq, at - k.t0, pcm) : null; // < 0,1 giây thì thôi
+  }
+
+  Future<void> _recStop() async {
+    final k = _take;
+    _take = null;
+    if (k == null) return;
+    k.timer?.cancel();
+    await k.mic?.stop().catchError((_) => null);
+    await k.sub?.cancel();
+    final last = k.sub != null ? _cut(k) : null;
+    k.mic?.dispose();
+    await last;
+  }
+
+  Future<void> _upload(String id, int seq, int t, Uint8List pcm) async {
+    final path = '/api/voice/rec/${Uri.encodeComponent(id)}/chunk?seq=$seq&t=${math.max(0, t)}&d=${pcm.length ~/ 32}';
+    final body = wav16k(pcm);
+    for (var i = 0; i < 3; i++) {
+      try {
+        await store.api.upload(path, body);
+        return;
+      } on ApiError catch (e) {
+        if (e.status >= 400 && e.status < 500) return; // 4xx (phiên đã xong, không có quyền, quá lớn…): bỏ đoạn, không thử lại
+      }
+      if (i < 2) await Future.delayed(const Duration(seconds: 3)); // 5xx, mất mạng: thử lại tối đa 2 lần
+    }
+  }
 
   // ---- gọi 1-1 trong tin nhắn riêng: dùng chung phòng thoại, phòng riêng 'dm:<id>' (giống web CALL)
   int? callOut; // đang đổ chuông gọi đi: mã cuộc trò chuyện
@@ -506,6 +672,11 @@ class Voice extends ChangeNotifier {
         rosters[id] = ((m['members'] ?? []) as List).cast<Map>().map((x) => x.cast<String, dynamic>()).toList();
         if (callOut != null && id == 'dm:$callOut' && rosters[id]!.any((r) => r['userId'] != myId)) _endOut(); // bên kia đã nghe
         cfgs[id] = ((m['cfg'] ?? {}) as Map).cast<String, dynamic>();
+        if (m['rec'] is Map) {
+          recs[id] = (m['rec'] as Map).cast<String, dynamic>();
+        } else {
+          recs.remove(id);
+        }
         if (id == '$chId') {
           final ids = rosters[id]!.map((r) => r['userId']).toList();
           if (confirmed && !ids.contains(myId)) {
@@ -521,8 +692,12 @@ class Voice extends ChangeNotifier {
           }
           _applyMute();
           if (!amSpeaker && screen != null) stopScreen();
+          _recSync();
         }
         notifyListeners();
+      case 'voice-rec' when m['action'] == 'stopped' && '${m['channelId']}' == '$chId':
+        Sfx.play('peerLeft');
+        toast('${m['reason'] is String && (m['reason'] as String).isNotEmpty ? '${m['reason']}. ' : m['by'] is int ? '${_name(m['by'])} đã dừng ghi âm. ' : ''}Trợ lý AI đang viết biên bản vào kênh #biên-bản-họp.');
       case 'voice-mod':
         final by = _name(m['by']);
         switch (m['action']) {

@@ -38,6 +38,7 @@ const seq = <String, Object>{
   'done': [[659.25, 0], [987.77, 0.09]],
   'success': [[523.25, 0], [659.25, 0.07], [783.99, 0.14], [1046.5, 0.21], [1318.51, 0.3]],
   'error': [[311.13, 0], [233.08, 0.13]],
+  'rec': [[880, 0], [880, 0.22], [1174.66, 0.44]], // AI biên bản họp: bắt đầu ghi âm
 };
 
 /// exponentialRampToValueAtTime của WebAudio: từ a tới b trong khoảng [0, len].

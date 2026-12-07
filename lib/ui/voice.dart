@@ -265,6 +265,7 @@ class _VoiceChannelTileState extends State<VoiceChannelTile> {
                 NeoIcon(voice.isMeeting(ch.id) ? 'podium' : 'speaker', size: 17, color: fg),
                 const SizedBox(width: 8),
                 Expanded(child: Text(ch.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, height: 1.3, color: fg, fontWeight: joined || on ? FontWeight.w600 : FontWeight.w500))),
+                if (voice.recOf(ch.id) != null) RecBadge(voice.recOf(ch.id)!, small: true),
                 if (count > 0) Text('$count/${voice.maxPeople}', style: TextStyle(color: n.faint, fontSize: 11, fontWeight: FontWeight.w600)),
               ]),
             ),
@@ -424,7 +425,10 @@ class _VoicePanelState extends State<VoicePanel> {
               cursor: SystemMouseCursors.click,
               child: GestureDetector(
                 onTap: widget.onOpen,
-                child: Text(dm ? 'Gọi riêng với ${v.nameOf(v.chId)}' : '${v.nameOf(v.chId)} / ${_scope(v.chId)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: n.mut, fontSize: 12)),
+                child: Row(children: [
+                  if (v.recOf(v.chId) != null) RecBadge(v.recOf(v.chId)!, small: true),
+                  Flexible(child: Text(dm ? 'Gọi riêng với ${v.nameOf(v.chId)}' : '${v.nameOf(v.chId)} / ${_scope(v.chId)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: n.mut, fontSize: 12))),
+                ]),
               ),
             ),
           ]),
@@ -440,6 +444,60 @@ class _VoicePanelState extends State<VoicePanel> {
         const SizedBox(width: 4),
         ib('hangup', 'Rời phòng thoại', () => v.leave(), danger: true),
       ]),
+    );
+  }
+}
+
+/// Nhãn đỏ ghi âm AI (`.rec-badge` của web): chấm trắng nhấp nháy + "ĐANG GHI ÂM", bản nhỏ "REC" ở danh sách kênh / thẻ thoại.
+class RecBadge extends StatefulWidget {
+  const RecBadge(this.rec, {super.key, this.small = false});
+  final Map<String, dynamic> rec;
+  final bool small;
+  @override
+  State<RecBadge> createState() => _RecBadgeState();
+}
+
+class _RecBadgeState extends State<RecBadge> with SingleTickerProviderStateMixin {
+  late final _blink = AnimationController(vsync: this, duration: const Duration(milliseconds: 600))..repeat(reverse: true);
+  @override
+  void dispose() {
+    _blink.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sm = widget.small;
+    final still = MediaQuery.of(context).disableAnimations; // giảm chuyển động: chấm đứng yên
+    final dot = Container(width: sm ? 5 : 7, height: sm ? 5 : 7, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle));
+    return Tooltip(
+      message: 'Đang ghi âm để AI viết biên bản · ${widget.rec['byName'] ?? ''} bật',
+      child: Container(
+        margin: EdgeInsets.only(right: sm ? 4 : 0),
+        padding: EdgeInsets.symmetric(horizontal: sm ? 6 : 8, vertical: sm ? 1 : 2),
+        decoration: BoxDecoration(color: context.neo.bad, borderRadius: BorderRadius.circular(999)),
+        child: Row(mainAxisSize: MainAxisSize.min, spacing: 5, children: [
+          still ? dot : FadeTransition(opacity: Tween(begin: 1.0, end: .25).animate(CurvedAnimation(parent: _blink, curve: Curves.easeInOut)), child: dot),
+          Text(sm ? 'REC' : 'ĐANG GHI ÂM', style: TextStyle(color: Colors.white, fontSize: sm ? 9 : 11, height: 1.3, fontWeight: FontWeight.w800, letterSpacing: sm ? .45 : .55)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Biểu tượng nút ghi âm (`.rec-ic`): vòng tròn có chấm đỏ; đang ghi thì thành ô vuông đỏ.
+class _RecIc extends StatelessWidget {
+  const _RecIc({this.on = false});
+  final bool on;
+  @override
+  Widget build(BuildContext context) {
+    final bad = context.neo.bad;
+    return Container(
+      width: 16,
+      height: 16,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(border: Border.all(color: on ? bad : IconTheme.of(context).color!, width: 2), borderRadius: BorderRadius.circular(on ? 4 : 8)),
+      child: Container(decoration: BoxDecoration(color: bad, borderRadius: BorderRadius.circular(on ? 2 : 8))),
     );
   }
 }
@@ -466,12 +524,13 @@ class VoiceStage extends StatelessWidget {
         final meet = voice.isMeeting(id);
         final count = voice.rosterOf(id).length;
         final dm = id is String;
+        final rec = voice.recOf(id);
         final phone = MediaQuery.sizeOf(context).width <= 760;
         final dark = Theme.of(context).brightness == Brightness.dark;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Container(
             constraints: BoxConstraints(minHeight: phone ? 64 : 0),
-            padding: phone ? const EdgeInsets.fromLTRB(8, 12, 12, 12) : const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+            padding: phone ? EdgeInsets.fromLTRB(showBack ? 8 : 58, 12, 12, 12) : const EdgeInsets.symmetric(horizontal: 24, vertical: 14), // 58: chừa nút mở cột kênh (.m-menu)
             decoration: BoxDecoration(border: Border(bottom: BorderSide(color: n.line))),
             child: Row(spacing: phone ? 6 : 12, children: [
               if (showBack) Padding(padding: const EdgeInsets.only(right: 4), child: IconBox('chevL', tip: 'Quay lại', onTap: () => Navigator.of(context).maybePop(), size: 40, iconSize: 20, boxed: true, radius: 12, color: n.tx)),
@@ -488,18 +547,20 @@ class VoiceStage extends StatelessWidget {
               ),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Row(spacing: 6, children: [
-                    Flexible(child: Text(dm ? 'Cuộc gọi với ${voice.nameOf(id)}' : voice.nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: phone ? 17 : 18, height: 1.22))),
+                  // Wrap: chật thì nhãn Phòng họp / ĐANG GHI ÂM xuống dòng, tên phòng không bị cắt (như h1 của web)
+                  Wrap(spacing: 6, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    Text(dm ? 'Cuộc gọi với ${voice.nameOf(id)}' : voice.nameOf(id), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: phone ? 17 : 18, height: 1.22)),
                     if (meet)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                         decoration: BoxDecoration(color: _purple.withValues(alpha: .18), borderRadius: BorderRadius.circular(999)),
                         child: const Text('Phòng họp', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFFB88CFF))),
                       ),
+                    if (rec != null) RecBadge(rec),
                   ]),
                   const SizedBox(height: 2),
                   Text(
-                    '${dm ? 'Gọi riêng' : voice.scopeOf(id)} · $count/${voice.maxPeople} người${inRoom ? ' · bấm đúp vào khung hình để xem toàn màn hình' : ''}',
+                    '${dm ? 'Gọi riêng' : voice.scopeOf(id)} · $count/${voice.maxPeople} người${rec != null ? ' · ${rec['byName']} bật ghi âm' : ''}${inRoom ? ' · bấm đúp vào khung hình để xem toàn màn hình' : ''}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: n.mut, fontSize: 13, height: 1.25),
@@ -1218,6 +1279,10 @@ class _DockState extends State<_Dock> {
       if (canShare)
         _Cb('screen', v.screen != null ? '${v.shareQ?.name ?? ''} ▾' : 'Chia sẻ ▾', v.screen != null ? 'Đổi chất lượng hoặc dừng chia sẻ' : 'Chia sẻ màn hình (chọn chất lượng)', (c) => openShareMenu(c, store, v), on: v.screen != null, compact: compact),
       if (meet && v.amHost) _Cb('gavel', 'Điều hành ▾', 'Cài đặt phòng họp và quyền của người chủ trì', (c) => _hostMenu(c, v), compact: compact),
+      if (v.recOf(widget.id) != null ? v.canRecStop(widget.id) : v.canRecStart(widget.id))
+        v.recOf(widget.id) != null
+            ? _Cb('', 'Dừng ghi âm', 'Dừng ghi âm: trợ lý AI sẽ viết biên bản', (_) => v.toggleRec(), off: true, compact: compact, glyph: const _RecIc(on: true))
+            : _Cb('', 'Ghi âm AI', 'Ghi âm cuộc họp để trợ lý AI viết biên bản', (_) => v.toggleRec(), compact: compact, glyph: const _RecIc()),
     ];
     final g2 = [
       _Cb(_ai ? 'wave' : 'waveOff', _ai ? 'Lọc ồn: bật' : 'Lọc ồn: tắt', 'Lọc ồn AI (RNNoise)', (_) => _toggleAi(), on: _ai, compact: compact),
@@ -1258,8 +1323,9 @@ class _DockState extends State<_Dock> {
 
 /// Một nút của thanh điều khiển (.cb): vòng tròn 46 + nhãn nhỏ; bật xanh, tắt đỏ, rời phòng là viên đỏ.
 class _Cb extends StatelessWidget {
-  const _Cb(this.icon, this.label, this.tip, this.onTap, {this.on = false, this.off = false, this.leave = false, this.compact = false});
+  const _Cb(this.icon, this.label, this.tip, this.onTap, {this.on = false, this.off = false, this.leave = false, this.compact = false, this.glyph});
   final String icon, label, tip;
+  final Widget? glyph; // thay biểu tượng (nút ghi âm AI)
   final void Function(BuildContext anchor) onTap;
   final bool on, off, leave, compact;
   @override
@@ -1287,7 +1353,7 @@ class _Cb extends StatelessWidget {
                 constraints: BoxConstraints(minWidth: compact ? 56 : 72),
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                 child: Column(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
-                  Container(width: leave ? 60 : 46, height: 46, alignment: Alignment.center, decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(23)), child: NeoIcon(icon, size: 22, color: fg)),
+                  Container(width: leave ? 60 : 46, height: 46, alignment: Alignment.center, decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(23)), child: IconTheme(data: IconThemeData(color: fg), child: glyph ?? NeoIcon(icon, size: 22, color: fg))),
                   if (!compact) Text(label, maxLines: 1, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: n.mut)),
                 ]),
               ),

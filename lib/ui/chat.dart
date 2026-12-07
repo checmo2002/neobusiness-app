@@ -367,7 +367,7 @@ class _ChatPaneState extends State<ChatPane> {
         final ch = s.channelOf(key);
         final dm = s.dmOf(key);
         final list = s.messages[key];
-        final canSend = dm?.canSend ?? true;
+        final canSend = dm?.canSend ?? ch?.j['readOnly'] != true; // kênh biên bản AI: chỉ Neox đăng
         final typingNow = s.typingIn(key);
         final sug = _suggestions();
         final fs = msgFontSize.value;
@@ -481,7 +481,9 @@ class _ChatPaneState extends State<ChatPane> {
                       border: Border.all(color: n.line),
                     ),
                     child: Text(
-                      dm?.bot == true
+                      dm == null
+                          ? 'Chỉ trợ lý AI đăng trong kênh này. Bạn vẫn đọc và thả cảm xúc được.'
+                          : dm.bot
                           ? 'Neox chỉ gửi nhắc việc, không nhận tin nhắn. Cần lùi hạn hay hỏi thêm thì nhắn người giao việc.'
                           : 'Hai người không còn cùng công ty nên không nhắn tiếp được. Bạn vẫn đọc được tin cũ.',
                       style: TextStyle(color: n.mut, fontSize: 14),
@@ -1560,7 +1562,7 @@ class _MessageTileState extends State<MessageTile> {
             Text.rich(
               TextSpan(
                 children: [
-                  ..._spans(m.body, n),
+                  ...store.userById(m.userId).bot ? _md(m.body, n) : _spans(m.body, n),
                   if (m.edited)
                     TextSpan(
                       text: '  (đã sửa)',
@@ -1701,6 +1703,29 @@ class _MessageTileState extends State<MessageTile> {
         ],
       ),
     );
+  }
+
+  /// Tin của Neox (miniMd của web): dòng `# …` đậm và to hơn chút, `- ` thành `• `, `**chữ**` đậm.
+  List<InlineSpan> _md(String body, Neo n) {
+    final out = <InlineSpan>[];
+    for (final (i, raw) in body.split('\n').indexed) {
+      if (i > 0) out.add(const TextSpan(text: '\n'));
+      final h = RegExp(r'^#{1,3} (.+)$').firstMatch(raw);
+      if (h != null) {
+        out.add(TextSpan(text: h.group(1), style: TextStyle(fontWeight: FontWeight.w700, fontSize: widget.fontSize * 1.08)));
+        continue;
+      }
+      final line = raw.replaceFirst(RegExp(r'^- '), '• ');
+      var k = 0;
+      for (final b in RegExp(r'\*\*([^*\n]+)\*\*').allMatches(line)) {
+        out
+          ..addAll(_spans(line.substring(k, b.start), n))
+          ..add(TextSpan(text: b.group(1), style: const TextStyle(fontWeight: FontWeight.w700)));
+        k = b.end;
+      }
+      out.addAll(_spans(line.substring(k), n));
+    }
+    return out;
   }
 
   /// Chữ của tin: @tên được tô và bấm mở hồ sơ, link http(s) bấm được (renderBody + linkify của web).

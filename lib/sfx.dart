@@ -13,7 +13,7 @@ class Sfx {
     'join': 'Vào phòng thoại', 'leave': 'Rời phòng', 'peer': 'Có người vào', 'msg': 'Tin nhắn kênh', 'dm': 'Tin nhắn riêng', 'mute': 'Tắt micro', //
     'unmute': 'Bật micro', 'deafen': 'Tắt loa', 'screen': 'Chia sẻ màn hình', 'remind': 'Nhắc lịch', 'success': 'Hoàn thành',
   };
-  static const kinds = {'join', 'leave', 'peer', 'peerLeft', 'msg', 'dm', 'mute', 'unmute', 'deafen', 'undeafen', 'screen', 'screenOff', 'remind', 'done', 'success', 'error'};
+  static const kinds = {'join', 'leave', 'peer', 'peerLeft', 'msg', 'dm', 'mute', 'unmute', 'deafen', 'undeafen', 'screen', 'screenOff', 'remind', 'done', 'success', 'error', 'rec'};
   static const _deafOk = {'mute', 'unmute', 'deafen', 'undeafen'};
 
   /// Phòng thoại cho biết đang tắt loa / đang trong phòng (Voice gán lúc tạo).
