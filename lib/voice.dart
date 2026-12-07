@@ -574,7 +574,7 @@ class Voice extends ChangeNotifier {
         return;
       } on ApiError catch (e) {
         if (e.status >= 400 && e.status < 500) return; // 4xx (phiên đã xong, không có quyền, quá lớn…): bỏ đoạn, không thử lại
-      }
+      } catch (_) {} // mất mạng (SocketException…): thử lại bên dưới
       if (i < 2) await Future.delayed(const Duration(seconds: 3)); // 5xx, mất mạng: thử lại tối đa 2 lần
     }
   }
