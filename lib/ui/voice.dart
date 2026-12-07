@@ -1410,9 +1410,11 @@ class _ShareMenuState extends State<_ShareMenu> {
     final n = context.neo;
     final v = widget.v;
     final (lh, lf) = v.shareLimit;
+    final scr = Voice.screenLabel(Voice.screenH);
     final viewers = (v.rosterOf(v.chId).length - 1).clamp(1, 99);
     // .qseg: các ô bằng nhau trên nền card2; ô chọn nổi lên nền card, chữ màu nhấn; ô khoá mờ + ổ khoá vàng
-    Widget seg<T>(String label, List<(T, String, String, String?)> opts, T cur, void Function(T) pick) => Padding(
+    // locked: tên gói cần có (ổ khoá vàng); over: lý do khác làm mờ (vd. cao hơn màn hình thật)
+    Widget seg<T>(String label, List<(T, String, String, String?, String?)> opts, T cur, void Function(T) pick) => Padding(
       padding: const EdgeInsets.only(top: 4, bottom: 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
         Text(label, style: TextStyle(color: n.mut, fontSize: 12, fontWeight: FontWeight.w700)),
@@ -1420,28 +1422,29 @@ class _ShareMenuState extends State<_ShareMenu> {
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(color: n.card2, borderRadius: BorderRadius.circular(12)),
           child: Row(spacing: 4, children: [
-            for (final (val, title, sub, locked) in opts)
+            for (final (val, title, sub, locked, over) in opts)
               Expanded(
                 child: Tooltip(
-                  message: locked == null ? '' : 'Cần gói $locked',
+                  message: locked != null ? 'Cần gói $locked' : over ?? '',
                   child: Hover(
-                    cursor: locked == null ? SystemMouseCursors.click : SystemMouseCursors.forbidden,
+                    cursor: locked == null && over == null ? SystemMouseCursors.click : SystemMouseCursors.forbidden,
                     builder: (h) {
                       final on = val == cur;
+                      final off = locked != null || over != null;
                       return GestureDetector(
-                        onTap: locked == null ? () => pick(val) : null,
+                        onTap: off ? null : () => pick(val),
                         child: Container(
                           constraints: const BoxConstraints(minHeight: 46),
                           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
                           decoration: BoxDecoration(
-                            color: on ? n.card : (h && locked == null ? n.tx.withValues(alpha: .07) : null),
+                            color: on ? n.card : (h && !off ? n.tx.withValues(alpha: .07) : null),
                             borderRadius: BorderRadius.circular(9),
                             boxShadow: on ? const [BoxShadow(color: Color(0x40000000), blurRadius: 4, offset: Offset(0, 1))] : null,
                           ),
                           child: Stack(children: [
                             Center(
                               child: Column(mainAxisSize: MainAxisSize.min, spacing: 1, children: [
-                                Opacity(opacity: locked != null ? .55 : 1, child: Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: locked != null ? n.faint : (on ? n.acct : n.tx)))),
+                                Opacity(opacity: off ? .55 : 1, child: Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: off ? n.faint : (on ? n.acct : n.tx)))),
                                 if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: n.mut)),
                               ]),
                             ),
@@ -1463,9 +1466,30 @@ class _ShareMenuState extends State<_ShareMenu> {
       width: 380,
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _qmH(context, v.screen != null ? 'Đổi chất lượng chia sẻ' : 'Chia sẻ màn hình'),
-        seg<int>('Độ phân giải', [for (final e in ShareQ.sizes.entries) (e.key, e.value.$3, e.key == 1440 ? '1440p' : '', e.key > lh ? Voice.planFor(e.key, 30) : null)], q.res, (x) => setState(() => q = ShareQ(x, q.fps, q.hint))),
-        seg<int>('Khung hình', [for (final f in ShareQ.rates) (f, '$f', 'hình/giây', f > lf ? Voice.planFor(720, f) : null)], q.fps, (x) => setState(() => q = ShareQ(q.res, x, q.hint))),
-        seg<String>('Ưu tiên', [('text', 'Nét chữ', 'tài liệu, code', null), ('motion', 'Mượt', 'video, game', null)], q.hint, (x) => setState(() => q = ShareQ(q.res, q.fps, x))),
+        seg<int>('Độ phân giải', [
+          for (final e in ShareQ.sizes.entries)
+            (e.key, e.value.$3, e.key == 1440 ? '1440p' : '', e.key > lh ? Voice.planFor(e.key, 30) : null, Voice.fitsScreen(e.key) ? null : 'Màn hình của bạn là $scr, chọn cao hơn cũng chỉ ra $scr'),
+        ], q.res, (x) => setState(() => q = ShareQ(x, q.fps, q.hint))),
+        if (!Voice.fitsScreen(1440))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
+            child: Row(spacing: 6, children: [
+              NeoIcon('screen', size: 14, color: n.mut),
+              Text('Màn hình của bạn là $scr', style: TextStyle(color: n.mut, fontSize: 12)),
+            ]),
+          ),
+        seg<int>('Khung hình', [for (final f in ShareQ.rates) (f, '$f', 'hình/giây', f > lf ? Voice.planFor(720, f) : null, null)], q.fps, (x) => setState(() => q = ShareQ(q.res, x, q.hint))),
+        seg<String>('Ưu tiên', [('text', 'Nét chữ', 'tài liệu, code', null, null), ('motion', 'Mượt', 'video, game', null, null)], q.hint, (x) => setState(() => q = ShareQ(q.res, q.fps, x))),
+        if (v.shareCapNote case final note?)
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(color: n.warn.withValues(alpha: .12), borderRadius: BorderRadius.circular(10)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+              NeoIcon('alert', size: 14, color: n.warn),
+              Expanded(child: Text(note, style: TextStyle(color: n.tx, fontSize: 12, height: 1.4))),
+            ]),
+          ),
         if (v.screen == null && v.desktopPicker)
           _toggleRow(context, v.shareAudio, 'Kèm âm thanh máy', 'Chỉ khi chọn chia sẻ cả màn hình (không áp dụng cho một cửa sổ). Nếu người khác nghe vọng lại giọng mình thì tắt mục này.', (x) => setState(() => v.shareAudio = x), last: true),
         Container(

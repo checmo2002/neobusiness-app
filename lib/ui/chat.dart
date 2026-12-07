@@ -95,7 +95,7 @@ class _ChatPaneState extends State<ChatPane> {
     }
     if (e is KeyRepeatEvent) return KeyEventResult.ignored;
     if (k == LogicalKeyboardKey.enter && !hw.isShiftPressed) {
-      _send();
+      if (s.live) _send(); // mất kết nối: không gửi (dải "Mất kết nối" đang báo)
       return KeyEventResult.handled;
     }
     if (k == LogicalKeyboardKey.escape && (_replyTo != null || _editing != null)) {
@@ -729,19 +729,20 @@ class _ChatPaneState extends State<ChatPane> {
                     ),
                   ),
                 Tooltip(
-                  message: ed != null ? 'Lưu' : 'Gửi',
+                  message: !s.live ? 'Mất kết nối, chưa gửi được' : (ed != null ? 'Lưu' : 'Gửi'),
                   child: Semantics(
                     button: true,
+                    enabled: s.live,
                     label: ed != null ? 'Lưu' : 'Gửi',
                     child: GestureDetector(
-                      onTap: _sending ? null : _send,
+                      onTap: _sending || !s.live ? null : _send,
                       child: MouseRegion(
                         cursor: SystemMouseCursors.click,
                         child: Container(
                           width: phone ? 40 : 36,
                           height: phone ? 40 : 36,
                           alignment: Alignment.center,
-                          decoration: BoxDecoration(color: n.acc, borderRadius: BorderRadius.circular(10)),
+                          decoration: BoxDecoration(color: s.live ? n.acc : n.neut, borderRadius: BorderRadius.circular(10)),
                           child: _sending
                               ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                               : NeoIcon(ed != null ? 'check' : 'send', size: 18, color: Colors.white),
@@ -866,10 +867,16 @@ class _Header extends StatelessWidget {
           children: [
             ?back,
             ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .3),
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * (ch.deptId != null ? .4 : .3)),
               child: Text.rich(
                 TextSpan(
                   children: [
+                    // kênh của phòng: ghi kèm tên phòng (hai phòng có thể cùng có #chung)
+                    if (ch.deptId != null)
+                      TextSpan(
+                        text: '${_deptName(s, ch.deptId)} › ',
+                        style: TextStyle(color: n.mut, fontWeight: FontWeight.w600),
+                      ),
                     TextSpan(
                       text: '# ',
                       style: TextStyle(color: n.faint),
@@ -934,6 +941,11 @@ class _Header extends StatelessWidget {
           Text.rich(
             TextSpan(
               children: [
+                if (ch?.deptId != null)
+                  TextSpan(
+                    text: '${_deptName(s, ch?.deptId)} › ',
+                    style: TextStyle(color: n.mut, fontWeight: FontWeight.w600),
+                  ),
                 TextSpan(
                   text: '# ',
                   style: TextStyle(color: n.faint),
@@ -941,7 +953,8 @@ class _Header extends StatelessWidget {
                 TextSpan(text: ch?.name ?? ''),
               ],
             ),
-            maxLines: 2,
+            maxLines: 1, // tên kênh không gãy giữa chữ ("toàn-công- / ty"); dài thì "…"
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: phone ? 17 : 18, fontWeight: FontWeight.w700, height: 1.22),
           ),
         const SizedBox(height: 2),
@@ -1015,7 +1028,7 @@ class _Header extends StatelessWidget {
   }
 }
 
-String _fullTime(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}:${t.second.toString().padLeft(2, '0')} ${t.day}/${t.month}/${t.year}';
+String _fullTime(DateTime t) => fmtWhen(t);
 
 /// Hộp thoại kiểu modalShell của web: thẻ rộng 620, cách đỉnh 12%, tiêu đề có biểu tượng, nút ✕.
 Future<void> _modal(BuildContext context, String icon, String title, Widget body) => showDialog(context: context, barrierColor: const Color(0x8C000000), builder: (_) => _ModalCard(icon, title, body));
@@ -1124,7 +1137,7 @@ class _SearchDialogState extends State<SearchDialog> {
         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: .66, color: n.faint),
       ),
     );
-    String d(DateTime t) => '${t.day}/${t.month}/${t.year}';
+    String d(DateTime t) => dayMonth(t);
     String where(Message m) {
       if (m.kind == 'c') {
         final c = s.channelOf(m.conv);
@@ -1838,7 +1851,7 @@ class _MessageTileState extends State<MessageTile> {
         contentPadding: EdgeInsets.zero,
         leading: Avatar(store, store.userById(x['userId'] as int), size: 28),
         title: Text('${x['name']}'),
-        subtitle: at != null ? Text('${dayLabel(at)} ${hhmm(at)}') : null,
+        subtitle: at != null ? Text(fmtWhen(at)) : null,
       );
     }
 

@@ -29,6 +29,8 @@ void main() {
       updater.notifyListeners();
       await t.pump();
       expect(find.text('Đã có bản mới 9.9.10'), findsOneWidget);
+      // dải đẩy nội dung xuống, không đè lên
+      expect(t.getTopLeft(find.text('app')).dy, greaterThanOrEqualTo(t.getBottomLeft(find.text('Đã có bản mới 9.9.10')).dy));
       await t.tap(find.text('Để sau'));
       await t.pump();
       expect(find.textContaining('Đã có bản mới'), findsNothing);

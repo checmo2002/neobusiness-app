@@ -91,10 +91,7 @@ Future<Map<String, dynamic>> uploadDriveFile(Api api, String scope, int? folder,
 
 Color _hex(Object? s, Color fallback) => s is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(s) ? Color(int.parse('FF${s.substring(1)}', radix: 16)) : fallback;
 
-String _day(int ms) {
-  final t = DateTime.fromMillisecondsSinceEpoch(ms);
-  return '${t.day}/${t.month}/${t.year}';
-}
+String _day(int ms) => dayMonth(DateTime.fromMillisecondsSinceEpoch(ms));
 
 String _safeName(Map f) => (f['name'] as String? ?? 'tep').replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
 
@@ -1354,7 +1351,7 @@ class _PreviewState extends State<_Preview> {
                               style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15),
                             ),
                             Text(
-                              '${driveSize(f['size'] as num)} · ${s.userById(f['userId'] as int).name} · ${hhmm(t)}:${t.second.toString().padLeft(2, '0')} ${t.day}/${t.month}/${t.year}${many ? ' · ${_i + 1}/${list.length}' : ''}',
+                              '${driveSize(f['size'] as num)} · ${s.userById(f['userId'] as int).name} · ${fmtWhen(t)}${many ? ' · ${_i + 1}/${list.length}' : ''}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(color: white60, fontSize: 12),

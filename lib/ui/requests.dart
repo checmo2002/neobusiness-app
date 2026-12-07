@@ -59,10 +59,7 @@ String thousands(num n) {
 }
 
 String vnd(num n) => '${thousands(n)} ₫';
-String _when(int ms) {
-  final t = DateTime.fromMillisecondsSinceEpoch(ms);
-  return '${hhmm(t)}:${_p2(t.second)} ${t.day}/${t.month}/${t.year}'; // toLocaleString('vi-VN')
-}
+String _when(int ms) => fmtWhen(DateTime.fromMillisecondsSinceEpoch(ms));
 
 String reqRange(Map r) {
   final from = r['from'] as String, to = r['to'] as String, half = (r['half'] ?? '') as String;

@@ -137,15 +137,15 @@ class _ContractsPageState extends State<ContractsPage> {
                 h('Trạng thái'),
               ],
             )
-          : ctCells([h('Hợp đồng'), h('Phụ trách'), h('Giá trị', TextAlign.right), h('Đã thu'), h('Trạng thái')]),
+          : ctCells([h('Hợp đồng'), h('Phụ trách'), h('Giá trị', TextAlign.right), h('Đã thu', TextAlign.right), h('Trạng thái')]),
     );
   }
 }
 
-/// Lưới cột .ct-row: 2fr 1fr 120px minmax(120px,1fr) 130px, cách 12.
+/// Lưới cột .ct-row: 2fr 1fr 120px minmax(120px,1fr) 130px, cách 12; hai cột số canh phải, Giá trị – Đã thu cách 32, Đã thu – Trạng thái cách 24 cho khỏi dính.
 Widget ctCells(List<Widget> cs) => LayoutBuilder(
   builder: (context, c) {
-    final free = c.maxWidth - 120 - 130 - 48;
+    final free = c.maxWidth - 120 - 130 - 80;
     final fr = free / 4; // 2fr + 1fr + 1fr
     final pay = fr < 120 ? 120.0 : fr;
     final rest = free - pay;
@@ -156,9 +156,9 @@ Widget ctCells(List<Widget> cs) => LayoutBuilder(
         SizedBox(width: rest / 3, child: cs[1]),
         const SizedBox(width: 12),
         SizedBox(width: 120, child: cs[2]),
-        const SizedBox(width: 12),
+        const SizedBox(width: 32),
         SizedBox(width: pay, child: cs[3]),
-        const SizedBox(width: 12),
+        const SizedBox(width: 24),
         SizedBox(width: 130, child: cs[4]),
       ],
     );
@@ -237,7 +237,11 @@ class _ContractRowState extends State<_ContractRow> {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      Text('$pct% · ${vndShort(c['paid'] as num)}', style: TextStyle(fontSize: 11, color: n.mut)),
+                      Text(
+                        '$pct% · ${vndShort(c['paid'] as num)}',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(fontSize: 11, color: n.mut, fontFeatures: const [FontFeature.tabularFigures()]),
+                      ),
                     ],
                   ),
                   chip,

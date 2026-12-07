@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -804,10 +805,35 @@ class Voice extends ChangeNotifier {
 
   static String planFor(int h, int fps) => h > 1080 || fps > 30 ? 'Doanh nghiệp' : h > 720 ? 'Khởi nghiệp' : 'Miễn phí';
 
+  /// Chiều cao thật của màn hình lớn nhất (cạnh ngắn, điểm ảnh thật); 0 = không biết. Chọn mức cao hơn thì vẫn chỉ ra ngần này.
+  static int get screenH => WidgetsBinding.instance.platformDispatcher.displays.fold(0, (m, d) => math.max(m, math.min(d.size.width, d.size.height).round()));
+
+  /// "1080p", "2K", "4K" cho chiều cao màn hình.
+  static String screenLabel(int h) => h >= 2160
+      ? '4K'
+      : h >= 1440
+      ? '2K'
+      : '${h}p';
+
+  /// Mức phân giải dùng được trên màn hình này (720p luôn được).
+  static bool fitsScreen(int res) => res == 720 || screenH == 0 || res <= screenH;
+
+  /// Mức đã chọn lần trước (khoá voice.shareRes / voice.shareFps) bị gói công ty hạ xuống thì báo, không hạ âm thầm.
+  String? get shareCapNote {
+    final (lh, lf) = shareLimit;
+    final r = _prefs?.getInt('voice.shareRes') ?? 1080, f = _prefs?.getInt('voice.shareFps') ?? 30;
+    if (r <= lh && f <= lf) return null;
+    return 'Gói ${store.company['planName'] ?? 'hiện tại'} chỉ cho tối đa ${ShareQ.sizes[lh]?.$3 ?? '${lh}p'} $lf hình/giây, nên ${ShareQ.sizes[r]?.$3 ?? '${r}p'} $f đã hạ xuống mức này.';
+  }
+
+  /// Mặc định 1080p 30; không vượt gói công ty và màn hình thật.
   ShareQ shareCfg([int? res, int? fps, String? hint]) {
     final (lh, lf) = shareLimit;
     var r = ShareQ.sizes.containsKey(res ?? _prefs?.getInt('voice.shareRes')) ? (res ?? _prefs!.getInt('voice.shareRes')!) : 1080;
     if (r > lh) r = lh;
+    while (r > 720 && !fitsScreen(r)) {
+      r = ShareQ.sizes.keys.lastWhere((k) => k < r);
+    }
     var f = ShareQ.rates.contains(fps ?? _prefs?.getInt('voice.shareFps')) ? (fps ?? _prefs!.getInt('voice.shareFps')!) : 30;
     if (f > lf) f = lf;
     return ShareQ(r, f, (hint ?? _prefs?.getString('voice.shareHint')) == 'motion' ? 'motion' : 'text');
@@ -1084,8 +1110,10 @@ class Voice extends ChangeNotifier {
       _speak(myId, muted || deafened || noMic ? 0 : myLevel, now);
       if (full && screen != null) {
         const why = {'bandwidth': 'mạng tải lên', 'cpu': 'máy (CPU)', 'other': 'khác'};
+        final cap = screen!.getVideoTracks().firstOrNull?.getSettings() ?? const {};
         sstat[myId] = out.$6 == 0
-            ? 'Chưa có ai xem'
+            // chưa ai xem: vẫn báo khung hình thật đang chụp
+            ? '${cap['width'] ?? '?'}×${cap['height'] ?? '?'}${cap['frameRate'] is num ? ' · ${(cap['frameRate'] as num).round()} hình/giây' : ''} · chưa có ai xem'
             : '${out.$3}×${out.$4} · ${out.$2.round()} hình/giây · ${_mbps('out', out.$1, now)} Mbps tới ${out.$6} người${out.$5.isEmpty ? '' : ' · bị giới hạn bởi ${why[out.$5] ?? out.$5}'}';
         out.$5.isEmpty ? sstatWarn.remove(myId) : sstatWarn.add(myId);
       }

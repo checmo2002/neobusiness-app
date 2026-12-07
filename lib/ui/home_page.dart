@@ -28,16 +28,16 @@ String greet([DateTime? now]) {
 }
 
 String firstName(String n) => n.trim().split(RegExp(r'\s+')).last;
-String shortTime(DateTime t) => _day(t) == _day(DateTime.now()) ? hhmm(t) : '${_p2(t.day)}/${_p2(t.month)}';
+String shortTime(DateTime t) => _day(t) == _day(DateTime.now()) ? hhmm(t) : dayMonth(t);
 String todayLabel(DateTime d) => '${_weekdays[d.weekday - 1]}, ${_p2(d.day)}/${_p2(d.month)}/${d.year}';
 
-/// Hạn của việc như web (dueLabel): "05-12 17:30 · quá hạn".
+/// Hạn của việc (dueLabel): "05/12 17:30 · quá hạn".
 String dueLabel(Task t) {
   final d = t.due;
   if (d == null) return 'Không có hạn';
   final days = (d.difference(DateTime.now()).inMinutes / 1440).ceil();
   final tail = ['done', 'cancelled'].contains(t.status) ? '' : t.overdue ? ' · quá hạn' : days <= 1 ? ' · sắp hết hạn' : '';
-  return '${_p2(d.day)}-${_p2(d.month)} ${hhmm(d)}$tail'; // toLocaleDateString('vi-VN', {day, month}) của Chromium cho "05-12"
+  return '${fmtWhen(d)}$tail';
 }
 
 /// Dữ liệu Trang chủ ngoài Store: /api/home, việc của tôi, cập nhật, lịch 2 tuần tới, phòng thoại; tự làm mới theo WebSocket.
@@ -329,8 +329,9 @@ class _HomePageState extends State<HomePage> {
       child: Cav(s, c, size: 72, radius: 20),
     );
     final stats = [
-      (s.users.length, 'Thành viên'),
-      (s.online.length, 'Đang trực tuyến'),
+      // không tính trợ lý AI (Neox, bot: true)
+      (s.users.values.where((u) => !u.bot).length, 'Thành viên'),
+      (s.online.where((id) => s.users[id]?.bot != true).length, 'Đang trực tuyến'),
       (f.messagesToday, 'Tin nhắn hôm nay'),
       (f.inVoice, 'Đang trong phòng thoại'),
     ];
@@ -614,7 +615,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _online(Neo n) {
-    final others = s.users.values.where((u) => u.id != s.myId && s.online.contains(u.id)).take(24).toList();
+    final others = s.users.values.where((u) => u.id != s.myId && !u.bot && s.online.contains(u.id)).take(24).toList();
     return _Panel('users', 'Đồng nghiệp đang trực tuyến', children: [
       if (others.isEmpty)
         _muted(n, 'Hiện chưa có đồng nghiệp nào trực tuyến.')
@@ -830,7 +831,7 @@ class UpdateItem extends StatelessWidget {
             Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
               if (ver.isNotEmpty) _Tag(ver, n.tx, bg: n.card2),
               _Tag(tag.$1, tag.$2),
-              Text('${_p2(at.day)}/${_p2(at.month)}/${at.year}', style: TextStyle(color: n.faint, fontSize: 12)),
+              Text(dayMonth(at), style: TextStyle(color: n.faint, fontSize: 12)),
             ]),
             const SizedBox(height: 2),
             Text(u['title'] as String? ?? '', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),

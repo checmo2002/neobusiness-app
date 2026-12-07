@@ -13,29 +13,78 @@ import 'jobs.dart' show HrChip, HrHeader, HrSelect, HrTable, hrCheck, hrField, h
 const leadPositions = ['chu_tich', 'pho_chu_tich', 'tong_giam_doc', 'pho_tong_giam_doc', 'thanh_vien_bld'];
 const deptPositions = ['truong_phong', 'pho_phong', 'truong_nhom', 'nhan_vien'];
 
-const _act = {
+/// Mã việc trong nhật ký (audit(...) của server.js) → chữ tiếng Việt. Thiếu mã thì hiện nguyên mã.
+const auditActions = {
   'setup': 'Thiết lập công ty',
+  'company-signup': 'Đăng ký công ty',
+  'personal-signup': 'Đăng ký tài khoản cá nhân',
+  'company-create': 'Tạo công ty',
+  'company-profile': 'Sửa hồ sơ công ty',
   'login': 'Đăng nhập',
   'login-password-ok': 'Đúng mật khẩu, chờ mã 2 lớp',
+  'login-qr': 'Đăng nhập bằng QR',
+  'forgot-sent': 'Gửi mail quên mật khẩu',
   'password-change': 'Đổi mật khẩu',
+  'password-reset': 'Đặt lại mật khẩu',
   '2fa-on': 'Bật xác thực 2 lớp',
   '2fa-off': 'Tắt xác thực 2 lớp',
+  'account-deleted': 'Xoá tài khoản',
+  'data-export': 'Tải dữ liệu cá nhân',
+  'profile-edit': 'Sửa hồ sơ',
   'dept-create': 'Tạo phòng ban',
+  'dept-profile': 'Sửa giao diện phòng ban',
   'channel-create': 'Tạo kênh',
   'user-create': 'Cấp tài khoản',
   'user-reset': 'Cấp lại mật khẩu',
+  'user-reset-mail': 'Gửi mail đặt lại mật khẩu',
   'user-update': 'Sửa tài khoản',
   'user-attach': 'Thêm tài khoản dùng chung',
-  'company-signup': 'Đăng ký công ty',
-  'platform-setup': 'Thiết lập nền tảng',
+  'invite-create': 'Tạo link mời',
+  'invite-sent': 'Gửi lời mời',
+  'invite-accepted': 'Nhận lời mời',
+  'join-approve': 'Duyệt vào công ty',
+  'request-approve': 'Duyệt đơn',
+  'request-reject': 'Từ chối đơn',
+  'att-edit': 'Sửa chấm công',
+  'att-settings': 'Cài đặt chấm công',
+  'shift-save': 'Lưu ca làm',
+  'shift-delete': 'Xoá ca làm',
+  'salary-set': 'Đặt lương',
+  'points': 'Cộng / trừ điểm',
+  'contract-create': 'Tạo hợp đồng',
+  'contract-update': 'Sửa hợp đồng',
+  'cash-import': 'Nhập sổ thu chi',
+  'cash-undo': 'Huỷ lần nhập thu chi',
+  'drive-file-delete': 'Xoá tệp',
+  'drive-folder-delete': 'Xoá thư mục',
+  'job-post': 'Đăng tin tuyển dụng',
+  'team-create': 'Tạo nhóm',
+  'team-delete': 'Xoá nhóm',
+  'team-emergency': 'Truy cập khẩn cấp nhóm',
+  'neox-conf': 'Cài đặt Neox',
+  'ai-bot': 'Trợ lý AI',
+  'ai-connect': 'Kết nối Claude',
+  'ai-revoke': 'Ngắt kết nối Claude',
+  'ai-message': 'Neox đăng tin',
+  'ai-project': 'Neox tạo dự án',
+  'ai-task': 'Neox giao việc',
+  'ai-task-edit': 'Neox sửa việc',
+  'plan-change': 'Đổi gói',
+  'plan-expired': 'Gói hết hạn',
+  'order-create': 'Tạo đơn thanh toán',
+  'order-paid': 'Đã thanh toán',
   'verify-request': 'Gửi yêu cầu xác minh',
   'verify-approve': 'Được xác minh',
   'verify-reject': 'Bị từ chối xác minh',
   'verify-revoke': 'Bị thu hồi tích',
-  'plan-change': 'Đổi gói',
-  'company-profile': 'Sửa hồ sơ công ty',
-  'dept-profile': 'Sửa giao diện phòng ban',
+  'platform-setup': 'Thiết lập nền tảng',
+  'platform-settings': 'Cài đặt nền tảng',
+  'platform-transfer': 'Chuyển quyền nền tảng',
+  'demo-start': 'Mở bản dùng thử',
 };
+
+/// Chi tiết nhật ký: đổi mã chức vụ (thanh_vien_bld, truong_phong…) thành tên chức vụ.
+String auditDetail(Object? d) => '${d ?? ''}'.replaceAllMapped(RegExp(r'\b[a-z]+(?:_[a-z]+)+\b'), (m) => positions[m[0]] ?? m[0]!);
 
 const _roles = [
   ('Nhân viên', 'Chat, Lịch, Công việc, Chấm công và đơn từ, Kho file. Hợp đồng nếu phòng được bật.'),
@@ -46,10 +95,7 @@ const _roles = [
   ('Quản trị viên', 'Thêm: Quản trị công ty (tài khoản, phòng ban, phân quyền), Gói và xác minh, thanh toán.'),
 ];
 
-String _when(int ms) {
-  final t = DateTime.fromMillisecondsSinceEpoch(ms);
-  return '${hhmm(t)} ${t.day}/${t.month}/${t.year}';
-}
+String _when(int ms) => fmtWhen(DateTime.fromMillisecondsSinceEpoch(ms));
 
 /// Chức vụ hợp với loại phòng ban (posOptions của web): sai bộ thì về mặc định.
 List<String> positionsFor(Store s, Object? deptId) => s.departments.where((d) => d['id'] == deptId).firstOrNull?['kind'] == 'leadership' ? leadPositions : deptPositions;
@@ -72,6 +118,7 @@ class _AdminPageState extends State<AdminPage> {
   Store get s => widget.store;
   List<Map<String, dynamic>>? _users;
   List<Map<String, dynamic>> _audit = [];
+  String _auditWho = '', _auditAct = ''; // lọc nhật ký: theo người, theo loại việc ('' = tất cả)
   final Map<int, Map<String, dynamic>> _draft = {};
   String? _err;
   bool _mail = false;
@@ -396,7 +443,7 @@ class _AdminPageState extends State<AdminPage> {
     final users = _users!;
     Widget sel(String v, Map<String, String> o, ValueChanged<String> f) => HrSelect(v, o, f, height: 34, fontSize: 15, radius: 8, padLeft: 12);
     return AdminPanel(
-      'Thành viên (${users.length})',
+      'Thành viên (${users.where((u) => u['kind'] != 'ai').length})', // không tính Neox (trợ lý AI)
       children: [
         if (_tempPw != null) _tempBox(n),
         HrTable(
@@ -571,24 +618,44 @@ class _AdminPageState extends State<AdminPage> {
     );
   }
 
-  Widget _auditPanel(Neo n) => AdminPanel(
-    'Nhật ký hoạt động',
-    children: [
-      if (_audit.isEmpty) Text('Chưa có hoạt động nào.', style: TextStyle(color: n.mut)),
-      HrTable(
-        const ['Lúc', 'Người', 'Việc', 'Chi tiết'],
-        [
-          for (final a in _audit)
-            [
-              Text(_when(a['at'] as int), style: TextStyle(fontSize: 14, color: n.tx)),
-              Text('${a['user'] ?? '—'}', style: TextStyle(fontSize: 14, color: n.tx)),
-              Text(_act[a['action']] ?? '${a['action']}', style: TextStyle(fontSize: 14, color: n.tx)),
-              Text('${a['detail'] ?? ''}', style: TextStyle(fontSize: 14, color: n.mut)),
-            ],
-        ],
-      ),
-    ],
-  );
+  Widget _auditPanel(Neo n) {
+    String who(Map a) => '${a['user'] ?? '—'}';
+    String act(Map a) => auditActions[a['action']] ?? '${a['action']}';
+    final people = {for (final a in _audit) who(a)}.toList()..sort();
+    final acts = {for (final a in _audit) '${a['action']}': act(a)};
+    final list = _audit.where((a) => (_auditWho.isEmpty || who(a) == _auditWho) && (_auditAct.isEmpty || a['action'] == _auditAct)).toList();
+    Widget sel(String v, Map<String, String> o, ValueChanged<String> f) => SizedBox(width: 240, child: HrSelect(v, o, f, height: 34, fontSize: 15, radius: 8, padLeft: 12));
+    return AdminPanel(
+      'Nhật ký hoạt động',
+      children: [
+        if (_audit.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                sel(_auditWho, {'': 'Mọi người', for (final p in people) p: p}, (v) => setState(() => _auditWho = v)),
+                sel(_auditAct, {'': 'Mọi loại việc', ...Map.fromEntries(acts.entries.toList()..sort((x, y) => x.value.compareTo(y.value)))}, (v) => setState(() => _auditAct = v)),
+              ],
+            ),
+          ),
+        if (list.isEmpty) Text(_audit.isEmpty ? 'Chưa có hoạt động nào.' : 'Không có hoạt động nào khớp bộ lọc.', style: TextStyle(color: n.mut)),
+        HrTable(
+          const ['Lúc', 'Người', 'Việc', 'Chi tiết'],
+          [
+            for (final a in list)
+              [
+                Text(_when(a['at'] as int), style: TextStyle(fontSize: 14, color: n.tx)),
+                Text(who(a), style: TextStyle(fontSize: 14, color: n.tx)),
+                Text(act(a), style: TextStyle(fontSize: 14, color: n.tx)),
+                Text(auditDetail(a['detail']), style: TextStyle(fontSize: 14, color: n.mut)),
+              ],
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 /// .page-inner.cols của web: khung trang ≥ 1200 thì hai cột (khung [tall] bên trái cao hai hàng, [side] bên phải),
@@ -871,7 +938,7 @@ class _TeamFormState extends State<_TeamForm> {
           ),
         ),
         const SizedBox(height: 12),
-        Fl('Tên nhóm', TextField(controller: _name, autofocus: true, maxLength: 50, style: TextStyle(fontSize: 15, color: n.tx), decoration: flInput(context, hint: 'Ví dụ: Dự án Sao Mai').copyWith(counterText: ''))),
+        Fl('Tên nhóm', TextField(controller: _name, autofocus: autoKeyboard, maxLength: 50, style: TextStyle(fontSize: 15, color: n.tx), decoration: flInput(context, hint: 'Ví dụ: Dự án Sao Mai').copyWith(counterText: ''))),
         const SizedBox(height: 12),
         Fl('Mô tả', TextField(controller: _desc, maxLength: 200, style: TextStyle(fontSize: 15, color: n.tx), decoration: flInput(context, hint: 'Nhóm làm gì? (không bắt buộc)').copyWith(counterText: ''))),
         const SizedBox(height: 12),
@@ -1293,10 +1360,7 @@ class _AllTeams extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
-    String day(int ms) {
-      final d = DateTime.fromMillisecondsSinceEpoch(ms);
-      return '${d.day}/${d.month}/${d.year}';
-    }
+    String day(int ms) => dayMonth(DateTime.fromMillisecondsSinceEpoch(ms));
 
     return ModalBody(
       title: 'Nhóm riêng tư trong ${store.company['name'] ?? ''}',

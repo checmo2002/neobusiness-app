@@ -324,11 +324,12 @@ class Store extends ChangeNotifier {
     return k == 'c' ? '/api/channels/$id' : '/api/dms/$id';
   }
 
-  Future<void> open(String key) async {
+  /// [refresh]: tải lại dù đã có (nối lại sau mất mạng); tải lỗi thì vẫn giữ tin cũ để xem.
+  Future<void> open(String key, {bool refresh = false}) async {
     conv = key;
     unread.remove(key);
     notifyListeners();
-    if (!messages.containsKey(key)) {
+    if (refresh || !messages.containsKey(key)) {
       final r = await api.get('${_base(key)}/messages') as Map;
       messages[key] = (r['messages'] as List).map((m) => Message((m as Map).cast<String, dynamic>())).toList();
       notifyListeners();
@@ -459,6 +460,7 @@ class Store extends ChangeNotifier {
     _ws!.ready
         .then((_) {
           live = true;
+          online.add(myId); // mình đã nối: số trực tuyến đúng ngay, không chờ sự kiện presence
           _backoff = 1;
           notifyListeners();
         })
@@ -484,10 +486,7 @@ class Store extends ChangeNotifier {
       try {
         await Future.wait([loadBadges(), loadDms()]);
         final cur = conv;
-        if (cur != null) {
-          messages.remove(cur); // nối lại: tải lại cuộc trò chuyện đang mở để không sót tin
-          await open(cur);
-        }
+        if (cur != null) await open(cur, refresh: true); // nối lại: tải lại cuộc trò chuyện đang mở để không sót tin
       } catch (_) {}
       _connect();
     });

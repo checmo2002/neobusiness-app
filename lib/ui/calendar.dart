@@ -175,10 +175,9 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   Future<void> _openEvent(CalEvent? e, {DateTime? day}) async {
-    if (e != null && !e.canEdit) {
-      await showWebModal<void>(context, builder: (_) => _EventView(s, e));
-      return;
-    }
+    // Bấm vào lịch có sẵn: xem trước (chỉ đọc), có quyền thì bấm "Sửa" mới mở form, tránh sửa / xoá nhầm
+    if (e != null && await showWebModal<bool>(context, builder: (_) => _EventView(s, e)) != true) return;
+    if (!mounted) return;
     final msg = await showWebModal<String>(context, builder: (_) => EventForm(s, event: e, day: day));
     if (msg != null && mounted) {
       _toast(context, msg);
@@ -291,8 +290,18 @@ class _CalendarPageState extends State<CalendarPage> {
                       child: Text('${day.day}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: isToday ? Colors.white : n.tx)),
                     ),
                   ),
-                  ...items.take(3),
-                  if (items.length > 3) Padding(padding: const EdgeInsets.only(left: 6, top: 3), child: Text('+${items.length - 3} nữa', maxLines: 1, style: TextStyle(fontSize: 11, color: n.faint))),
+                  // màn hẹp: tên sự kiện không đủ chỗ (bị cắt còn "B…") → chấm màu + số; chạm ngày để xem danh sách bên dưới
+                  if (narrow && items.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6, left: 2),
+                      child: Wrap(spacing: 3, runSpacing: 3, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                        for (final c in [for (final e in list) e.color, for (final p in due) p.late ? _planRed : _planGreen].take(4))
+                          Container(width: 7, height: 7, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+                        if (items.length > 1) Text('${items.length}', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: n.mut)),
+                      ]),
+                    ),
+                  if (!narrow) ...items.take(3),
+                  if (!narrow && items.length > 3) Padding(padding: const EdgeInsets.only(left: 6, top: 3), child: Text('+${items.length - 3} nữa', maxLines: 1, style: TextStyle(fontSize: 11, color: n.faint))),
                 ]),
               ),
             ),
@@ -685,7 +694,7 @@ class _IllCalendar extends StatelessWidget {
   }
 }
 
-/// Xem lịch (người không có quyền sửa): .ev-view.
+/// Xem lịch (chỉ đọc): .ev-view. Có quyền sửa thì có nút "Sửa" (đóng lại trả về true).
 class _EventView extends StatelessWidget {
   const _EventView(this.s, this.e);
   final Store s;
@@ -704,27 +713,45 @@ class _EventView extends StatelessWidget {
       if (e.location.isNotEmpty) line('pin', e.location),
       line('users', deptName(s, e.deptId)),
       if (e.description.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: SelectableText(e.description, style: TextStyle(color: n.mut, height: 1.5))),
+      if (e.canEdit)
+        Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: Align(alignment: Alignment.centerLeft, child: Btn('Sửa', icon: 'edit', onTap: () => Navigator.pop(context, true))),
+        ),
     ]);
   }
 }
 
-/// Nút xoá bấm hai lần (giống web: "Bấm lần nữa để xoá").
-class _DeleteButton extends StatefulWidget {
-  const _DeleteButton(this.onConfirm, {required this.enabled});
+/// Nút xoá: hỏi lại trong hộp xác nhận rồi mới xoá.
+class _DeleteButton extends StatelessWidget {
+  const _DeleteButton(this.onConfirm, {required this.enabled, this.what = 'mục này'});
   final Future<void> Function() onConfirm;
   final bool enabled;
-  @override
-  State<_DeleteButton> createState() => _DeleteButtonState();
-}
-
-class _DeleteButtonState extends State<_DeleteButton> {
-  bool _armed = false;
+  final String what;
   @override
   Widget build(BuildContext context) => Btn(
-    _armed ? 'Bấm lần nữa để xoá' : 'Xoá',
+    'Xoá',
     icon: 'trash',
     kind: BtnKind.danger,
-    onTap: !widget.enabled ? null : () => _armed ? widget.onConfirm() : setState(() => _armed = true),
+    onTap: !enabled
+        ? null
+        : () async {
+            final ok = await showWebModal<bool>(
+              context,
+              maxWidth: 420,
+              builder: (c) => ModalBody(title: 'Xoá $what?', icon: 'trash', children: [
+                Padding(padding: const EdgeInsets.only(top: 12), child: Text('Không khôi phục được sau khi xoá.', style: TextStyle(color: c.neo.mut))),
+                Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Wrap(spacing: 12, runSpacing: 12, children: [
+                    Btn('Xoá', icon: 'trash', kind: BtnKind.danger, onTap: () => Navigator.pop(c, true)),
+                    Btn('Huỷ', onTap: () => Navigator.pop(c)),
+                  ]),
+                ),
+              ]),
+            );
+            if (ok == true) await onConfirm();
+          },
   );
 }
 
@@ -774,7 +801,7 @@ class _EventFormState extends State<EventForm> {
     return DateTime(d.year, d.month, d.day, t?.hour ?? cur.hour, t?.minute ?? cur.minute);
   }
 
-  String _show(DateTime t) => '${fmtDate(t)} ${hhmm(t)}';
+  String _show(DateTime t) => _allDay ? fmtDate(t) : '${fmtDate(t)} ${hhmm(t)}'; // cả ngày: không hiện giờ
 
   Future<void> _save() async {
     setState(() {
@@ -829,7 +856,7 @@ class _EventFormState extends State<EventForm> {
       }),
     );
     return ModalBody(title: e == null ? 'Thêm lịch' : 'Sửa lịch', children: [
-      Field('Tên', TextField(controller: _title, autofocus: e == null, maxLength: 120, style: fieldText, decoration: flInput(context, hint: 'Ví dụ: Họp giao ban tuần', big: true).copyWith(counterText: ''))),
+      Field('Tên', TextField(controller: _title, autofocus: e == null && autoKeyboard, maxLength: 120, style: fieldText, decoration: flInput(context, hint: 'Ví dụ: Họp giao ban tuần', big: true).copyWith(counterText: ''))),
       _pair(
         Field('Loại', WSelect<String>(_kind, [for (final k in eventKinds.entries) (k.key, k.value.$1)], (v) => setState(() => _kind = v), width: double.infinity)),
         Field('Dành cho', WSelect<int?>(_dept, [for (final id in scopes) (id, deptName(s, id))], (v) => setState(() => _dept = v), width: double.infinity)),
@@ -841,9 +868,10 @@ class _EventFormState extends State<EventForm> {
       if (_err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_err!, style: TextStyle(color: n.bad, fontSize: 14, fontWeight: FontWeight.w600))),
       Padding(
         padding: const EdgeInsets.only(top: 16),
-        child: Wrap(spacing: 12, runSpacing: 12, children: [
+        // Xoá nằm tách hẳn sang phải, xa nút Lưu
+        child: Row(children: [
           Btn.primary(e == null ? 'Thêm vào lịch' : 'Lưu thay đổi', onTap: _busy ? null : _save),
-          if (e != null) _DeleteButton(_delete, enabled: !_busy),
+          if (e != null) ...[const Spacer(), _DeleteButton(_delete, enabled: !_busy, what: 'lịch này')],
         ]),
       ),
     ]);
@@ -937,7 +965,7 @@ class _PlanFormState extends State<PlanForm> {
         Padding(padding: const EdgeInsets.only(top: 8), child: Text('${deptName(s, p!.deptId)} · hạn ${fmtDate(p!.due)}${ownerUser != null ? ' · phụ trách: ${ownerUser.name}' : ''}', style: TextStyle(color: n.mut))),
         if (p!.description.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: SelectableText(p!.description, style: TextStyle(color: n.mut, height: 1.5))),
       ] else ...[
-        Field('Tên kế hoạch', TextField(controller: _title, autofocus: p == null, maxLength: 120, style: fieldText, decoration: flInput(context, hint: 'Ví dụ: Ra mắt sản phẩm quý I', big: true).copyWith(counterText: ''))),
+        Field('Tên kế hoạch', TextField(controller: _title, autofocus: p == null && autoKeyboard, maxLength: 120, style: fieldText, decoration: flInput(context, hint: 'Ví dụ: Ra mắt sản phẩm quý I', big: true).copyWith(counterText: ''))),
         _pair(
           Field(
             'Phòng ban',
@@ -973,9 +1001,9 @@ class _PlanFormState extends State<PlanForm> {
       if (!_readOnly)
         Padding(
           padding: const EdgeInsets.only(top: 16),
-          child: Wrap(spacing: 12, runSpacing: 12, children: [
+          child: Row(children: [
             Btn.primary(p == null ? 'Tạo kế hoạch' : 'Lưu', onTap: _busy ? null : _save),
-            if (p != null && p!.canEdit) _DeleteButton(_delete, enabled: !_busy),
+            if (p != null && p!.canEdit) ...[const Spacer(), _DeleteButton(_delete, enabled: !_busy, what: 'kế hoạch này')],
           ]),
         ),
     ]);

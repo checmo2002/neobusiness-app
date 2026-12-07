@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:io' show Platform;
+
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -28,6 +32,8 @@ import 'voice.dart';
 import 'common.dart';
 import 'profile.dart';
 import 'scan.dart';
+import 'daily_kit.dart' show Btn, BtnKind;
+import 'drop.dart' show desktopDrop;
 
 // ---- quy tắc hiện mục, đúng như renderShell() / MORE_VIEWS / attShort() của web
 bool _attOn(Store s) => s.features['attendance'] != false;
@@ -128,9 +134,11 @@ class HomeScreen extends StatelessWidget {
         listenable: voice,
         builder: (context, _) {
           final inVoice = voice.chId != null;
+          // Cột kênh chỉ có ở Chat / tin nhắn riêng; mục khác dùng hết bề ngang, thẻ cá nhân thu thành ô nhỏ trong thanh trái
+          final side = const {'chat', 'voice', 'dm'}.contains(store.section);
           // --dock: chỗ chừa cho thẻ cá nhân nổi (cửa sổ rất thấp thì bỏ dòng Powered by)
           final low = c.maxHeight <= 600;
-          final dock = inVoice ? 142.0 : (low ? 62.0 : 86.0);
+          final dock = side ? (inVoice ? 142.0 : (low ? 62.0 : 86.0)) : (inVoice ? 136.0 : 64.0);
           final members = (store.section == 'chat' || store.section == 'dm') && c.maxWidth > 1100;
           return Stack(
             children: [
@@ -138,25 +146,29 @@ class HomeScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   SectionRail(store, dockPad: dock, onGo: _go),
-                  Container(
-                    width: sideW,
-                    padding: EdgeInsets.only(bottom: dock - 8),
-                    decoration: BoxDecoration(
-                      color: n.side,
-                      border: Border(right: BorderSide(color: n.line)),
+                  if (side)
+                    Container(
+                      width: sideW,
+                      padding: EdgeInsets.only(bottom: dock - 8),
+                      decoration: BoxDecoration(
+                        color: n.side,
+                        border: Border(right: BorderSide(color: n.line)),
+                      ),
+                      child: _side(context, wide: true),
                     ),
-                    child: _side(context, wide: true),
-                  ),
-                  Expanded(child: _content(context, wide: true)),
+                  Expanded(child: OfflineBar(store, child: _content(context, wide: true))),
                   if (members) SizedBox(width: 240, child: store.section == 'dm' ? DmProfilePane(store) : MembersPane(store)),
                 ],
               ),
               Positioned(
                 left: 8,
                 bottom: 8,
-                width: 76 + sideW - 16,
-                child: MeDock(store, voice, onOpen: () => _voice(context, voice.chId!, wide: true, join: false), powered: !low),
+                width: side ? 76 + sideW - 16 : 60,
+                child: side
+                    ? MeDock(store, voice, onOpen: () => _voice(context, voice.chId!, wide: true, join: false), powered: !low)
+                    : _MiniDock(store, voice, onOpen: () => _voice(context, voice.chId!, wide: true, join: false)),
               ),
+              const Positioned(right: 16, bottom: 16, child: NotifyAsk()),
             ],
           );
         },
@@ -183,7 +195,7 @@ class HomeScreen extends StatelessWidget {
               final w = (c.maxWidth * .86).clamp(0.0, 330.0);
               return Stack(
                 children: [
-                  Positioned.fill(child: _content(context, wide: false)),
+                  Positioned.fill(child: OfflineBar(store, child: _content(context, wide: false))),
                   // .m-menu: nút mở cột kênh, cố định ở góc trên trái (đầu trang chừa 58px cho nó)
                   Positioned(
                     top: 12,
@@ -1779,10 +1791,11 @@ class _DeptSelect extends StatelessWidget {
 /// Thẻ cá nhân (`.me-dock`): khung trạng thái phòng thoại (khi đang trong phòng), thẻ người dùng (ảnh, tên + chức vụ, mic, loa, cài đặt),
 /// dòng "Powered by NEOWORLD". Máy tính: nổi ở góc dưới, trải qua cột biểu tượng và cột kênh; trong phòng thoại viền sáng xanh.
 class MeDock extends StatelessWidget {
-  const MeDock(this.store, this.voice, {super.key, required this.onOpen, this.floating = true, this.powered = true});
+  const MeDock(this.store, this.voice, {super.key, required this.onOpen, this.floating = true, this.powered = true, this.onGear});
   final Store store;
   final Voice voice;
   final VoidCallback onOpen;
+  final VoidCallback? onGear;
   final bool floating, powered;
   @override
   Widget build(BuildContext context) {
@@ -1842,7 +1855,7 @@ class MeDock extends StatelessWidget {
           SizedBox(width: floating ? 2 : 6),
           Ib(v.deafened ? 'headOff' : 'head', tip: v.deafened ? 'Bật âm thanh' : 'Tắt âm thanh', color: v.deafened ? n.bad : null, hoverColor: v.deafened ? n.bad : null, onTap: v.toggleDeafen),
           SizedBox(width: floating ? 2 : 6),
-          Ib('gear', tip: 'Cài đặt người dùng', onTap: () => s.go('settings')),
+          Ib('gear', tip: 'Cài đặt người dùng', onTap: onGear ?? () => s.go('settings')),
         ],
       ),
     );
@@ -1892,6 +1905,226 @@ class MeDock extends StatelessWidget {
   }
 }
 
+/// Thẻ cá nhân thu nhỏ (rộng bằng thanh trái) ở các mục không có cột kênh: ảnh đại diện mở thẻ đầy đủ;
+/// đang trong phòng thoại thì thêm nút mở phòng và nút micro.
+class _MiniDock extends StatelessWidget {
+  const _MiniDock(this.store, this.voice, {required this.onOpen});
+  final Store store;
+  final Voice voice;
+  final VoidCallback onOpen;
+
+  void _full(BuildContext context) => showGeneralDialog(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Đóng',
+    barrierColor: Colors.transparent,
+    transitionDuration: const Duration(milliseconds: 120),
+    pageBuilder: (ctx, _, _) => Stack(
+      children: [
+        Positioned(
+          left: 76,
+          bottom: 8,
+          width: 76 + sideW - 16,
+          child: Material(
+            type: MaterialType.transparency,
+            child: ListenableBuilder(
+              listenable: Listenable.merge([store, voice]),
+              builder: (ctx, _) => MeDock(
+                store,
+                voice,
+                onOpen: () {
+                  Navigator.pop(ctx);
+                  onOpen();
+                },
+                onGear: () {
+                  Navigator.pop(ctx);
+                  store.go('settings');
+                },
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final n = context.neo;
+    final v = voice;
+    final inVoice = v.chId != null;
+    final glow = v.pending ? n.warn : n.good;
+    final muted = v.muted || v.deafened || v.noMic;
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        color: n.card2,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: inVoice ? Neo.mix(glow, .6, n.line) : n.line),
+        boxShadow: [if (inVoice) BoxShadow(color: glow.withValues(alpha: .3), blurRadius: 14)],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          if (inVoice) ...[
+            Ib('phone', tip: 'Mở phòng thoại', color: glow, hoverColor: glow, onTap: onOpen),
+            Ib(muted ? 'micOff' : 'mic', tip: muted ? 'Bật micro' : 'Tắt micro', color: muted ? n.bad : null, hoverColor: muted ? n.bad : null, onTap: v.toggleMute),
+          ],
+          Hover(
+            tip: 'Thẻ cá nhân',
+            onTap: () => _full(context),
+            builder: (_, _) => Avatar(store, store.userById(store.myId), size: 36, online: store.live, dotBorder: n.card2),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Dải "Mất kết nối" trên đầu nội dung khi WebSocket rớt quá 3 giây (tránh nháy lúc mới mở app); có mạng lại thì tự ẩn.
+class OfflineBar extends StatefulWidget {
+  const OfflineBar(this.store, {super.key, required this.child});
+  final Store store;
+  final Widget child;
+  @override
+  State<OfflineBar> createState() => _OfflineBarState();
+}
+
+class _OfflineBarState extends State<OfflineBar> {
+  Timer? _t;
+  bool _show = false;
+
+  void _sync() {
+    final s = widget.store;
+    if (s.phase != Phase.ready || s.live) {
+      _t?.cancel();
+      _t = null;
+      if (_show) setState(() => _show = false);
+    } else if (!_show && _t == null) {
+      _t = Timer(const Duration(seconds: 3), () {
+        _t = null;
+        if (mounted && !widget.store.live) setState(() => _show = true);
+      });
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.store.addListener(_sync);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    widget.store.removeListener(_sync);
+    _t?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final n = context.neo;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_show)
+          Semantics(
+            liveRegion: true,
+            child: Container(
+              color: n.warn.withValues(alpha: .16),
+              // điện thoại: chừa chỗ nút ☰ ở góc trên trái
+              padding: EdgeInsets.fromLTRB(MediaQuery.sizeOf(context).width <= 760 ? 58 : 16, 7, 16, 7),
+              child: Row(
+                spacing: 8,
+                children: [
+                  NeoIcon('wifi', size: 16, color: n.warn),
+                  Expanded(
+                    child: Text('Mất kết nối. Tin đã tải vẫn xem được, chưa gửi được tin mới. Đang thử nối lại…', style: TextStyle(fontSize: 13, color: n.tx)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        Expanded(child: widget.child),
+      ],
+    );
+  }
+}
+
+/// Bài thử chụp màn hình bật lên để thấy hộp hỏi thông báo (bình thường bài thử không hiện).
+bool askNotifyInTests = false;
+
+/// Lần đầu mở app trên máy tính: hỏi một lần có bật "Thông báo trên màn hình" không; trả lời nào cũng nhớ vào khoá `notify`.
+class NotifyAsk extends StatefulWidget {
+  const NotifyAsk({super.key});
+  @override
+  State<NotifyAsk> createState() => _NotifyAskState();
+}
+
+class _NotifyAskState extends State<NotifyAsk> {
+  SharedPreferences? _p; // khác null: đang hỏi
+
+  @override
+  void initState() {
+    super.initState();
+    if (!desktopDrop || (Platform.environment.containsKey('FLUTTER_TEST') && !askNotifyInTests)) return;
+    SharedPreferences.getInstance().then((p) {
+      if (mounted && !p.containsKey('notify')) setState(() => _p = p);
+    });
+  }
+
+  void _answer(bool on) {
+    _p!.setBool('notify', on);
+    setState(() => _p = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_p == null) return const SizedBox.shrink();
+    final n = context.neo;
+    return Container(
+      width: 340,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: n.card2,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: n.line),
+        boxShadow: const [BoxShadow(color: Color(0x4D000000), blurRadius: 24, offset: Offset(0, 8))],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          NeoIcon('bell', size: 20, color: n.acct),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Bật thông báo trên màn hình?',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: n.tx),
+                ),
+                const SizedBox(height: 4),
+                Text('Để không lỡ tin nhắn riêng, lời nhắc tên bạn và việc được giao. Đổi lại ở Cài đặt → Giao diện.', style: TextStyle(fontSize: 13, height: 1.4, color: n.mut)),
+                const SizedBox(height: 10),
+                Row(
+                  spacing: 8,
+                  children: [
+                    Btn('Bật', kind: BtnKind.primary, small: true, onTap: () => _answer(true)),
+                    Btn('Để sau', small: true, onTap: () => _answer(false)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Cột thành viên của kênh (`.members`): "n/m đang trực tuyến", nhóm theo chức vụ ("CHỦ TỊCH — 1"), tên + phòng ban; người offline mờ.
 class MembersPane extends StatelessWidget {
   const MembersPane(this.store, {super.key});
@@ -1909,7 +2142,8 @@ class MembersPane extends StatelessWidget {
       if (team != null) return ((team['members'] ?? []) as List).contains(u.id);
       return ch == null || ch.deptId == null || u.deptId == ch.deptId || deptKind(u.deptId) == 'leadership';
     }).toList();
-    final onN = people.where((u) => s.online.contains(u.id)).length;
+    final humans = people.where((u) => !u.bot); // "n/m đang trực tuyến" không tính trợ lý AI
+    final onN = humans.where((u) => s.online.contains(u.id)).length;
     return Container(
       decoration: BoxDecoration(
         color: n.side,
@@ -1930,7 +2164,7 @@ class MembersPane extends StatelessWidget {
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    '$onN/${people.length} đang trực tuyến',
+                    '$onN/${humans.length} đang trực tuyến',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: n.mut),
@@ -1946,11 +2180,18 @@ class MembersPane extends StatelessWidget {
                 child: Row(
                   children: [
                     if (r == '#ai') ...[NeoIcon('sparkle', size: 14, color: const Color(0xFF8B74FF)), const SizedBox(width: 6)] else if (roleStyles[r] != null) ...[RoleIcon(r, size: 14), const SizedBox(width: 6)],
+                    // tên nhóm dài thì cắt "…", số người luôn ở cuối cùng dòng
                     Flexible(
                       child: Text(
-                        r == '#ai' ? 'TRỢ LÝ AI — ${people.where((u) => u.bot).length}' : '${positions[r]!.toUpperCase()} — ${people.where((u) => !u.bot && u.position == r).length}',
+                        r == '#ai' ? 'TRỢ LÝ AI' : positions[r]!.toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: .66, color: n.faint),
                       ),
+                    ),
+                    Text(
+                      ' — ${people.where((u) => r == '#ai' ? u.bot : (!u.bot && u.position == r)).length}',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: .66, color: n.faint),
                     ),
                   ],
                 ),

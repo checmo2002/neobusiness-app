@@ -119,66 +119,71 @@ class _UpdateBannerState extends State<UpdateBanner> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final n = context.neo;
-    return Stack(children: [
-      widget.child,
-      ListenableBuilder(
-        listenable: updater,
-        builder: (context, _) {
-          final v = updater.version;
-          if (v == null) return const SizedBox.shrink();
-          final hint = updater.applying
-              ? 'Đang cập nhật, app tự mở lại sau vài giây…'
-              : Platform.isWindows
-                  ? 'App tự đóng và mở lại sau vài giây. Gửi nốt tin đang soạn dở trước khi bấm.'
-                  : Platform.isAndroid
-                      ? 'Tải bản cài rồi mở để cài đè, dữ liệu vẫn giữ nguyên.'
-                      : 'Tải bản mới rồi cài đè lên bản đang dùng.';
-          final phone = MediaQuery.sizeOf(context).width <= 560;
-          final text = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text('Đã có bản mới $v', style: TextStyle(fontWeight: FontWeight.w700, color: n.tx, fontSize: 15, height: 1.35)),
-            Text(hint, style: TextStyle(fontSize: 12.5, color: n.mut, height: 1.35)),
-          ]);
-          final btns = [
-            Btn.primary(Platform.isWindows ? 'Cập nhật' : 'Tải về', small: true, onTap: updater.applying ? null : updater.apply),
-            if (!updater.applying) Btn('Để sau', small: true, onTap: updater.later),
-          ];
-          // .vnote: thẻ nổi giữa trên cùng (cách 14), nền --card, viền, bo 14, bóng 0 18 44; ≤560px: xuống dòng
-          return SafeArea(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(12, phone ? 10 : 14, 12, 0),
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-                    decoration: BoxDecoration(
-                      color: n.card,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: n.line),
-                      boxShadow: const [BoxShadow(color: Color(0x59000000), blurRadius: 44, offset: Offset(0, 18))],
-                    ),
-                    child: phone
-                        ? Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [NeoIcon('download', size: 20, color: n.acc), const SizedBox(width: 12), Expanded(child: text)]),
-                            const SizedBox(height: 12),
-                            Wrap(spacing: 12, runSpacing: 8, children: btns),
-                          ])
-                        : Row(mainAxisSize: MainAxisSize.min, children: [
-                            NeoIcon('download', size: 20, color: n.acc),
-                            const SizedBox(width: 12),
-                            ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: text),
-                            for (final b in btns) ...[const SizedBox(width: 12), b],
-                          ]),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: updater,
+    builder: (context, _) {
+      final n = context.neo;
+      final v = updater.version;
+      final hint = updater.applying
+          ? 'Đang cập nhật, app tự mở lại sau vài giây…'
+          : Platform.isWindows
+          ? 'App tự đóng và mở lại sau vài giây. Gửi nốt tin đang soạn dở trước khi bấm.'
+          : Platform.isAndroid
+          ? 'Tải bản cài rồi mở để cài đè, dữ liệu vẫn giữ nguyên.'
+          : 'Tải bản mới rồi cài đè lên bản đang dùng.';
+      final phone = MediaQuery.sizeOf(context).width <= 560;
+      // Dải mỏng phía trên, đẩy nội dung xuống (không đè lên nút Đăng xuất / Máy chủ như thẻ nổi cũ)
+      // cấu trúc luôn giữ nguyên (con có khoá) để Navigator bên trong không bị dựng lại khi dải hiện / ẩn
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (v != null)
+            Material(
+              color: n.card,
+              child: SafeArea(
+                bottom: false,
+                child: Container(
+                  padding: EdgeInsets.fromLTRB(phone ? 12 : 16, 6, phone ? 8 : 12, 6),
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: n.line)),
+                  ),
+                  child: Row(
+                    spacing: phone ? 8 : 12,
+                    children: [
+                      NeoIcon('download', size: 18, color: n.acc),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Đã có bản mới $v',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontWeight: FontWeight.w700, color: n.tx, fontSize: 14, height: 1.3),
+                            ),
+                            Text(
+                              hint,
+                              maxLines: phone ? 1 : 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: n.mut, height: 1.3),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Btn.primary(Platform.isWindows ? 'Cập nhật' : 'Tải về', small: true, onTap: updater.applying ? null : updater.apply),
+                      if (!updater.applying) Btn('Để sau', small: true, onTap: updater.later),
+                    ],
                   ),
                 ),
               ),
             ),
-          );
-        },
-      ),
-    ]);
-  }
+          Expanded(
+            key: const ValueKey('app'),
+            child: MediaQuery.removePadding(context: context, removeTop: v != null, child: widget.child),
+          ),
+        ],
+      );
+    },
+  );
 }

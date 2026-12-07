@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -249,7 +250,18 @@ class Wordmark extends StatelessWidget {
   );
 }
 
+/// Tự đặt con trỏ vào ô nhập khi mở form: chỉ trên máy tính. Điện thoại thì không (bàn phím bật lên che nửa form).
+bool get autoKeyboard => defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS;
+
 String hhmm(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+String _p2(int v) => v.toString().padLeft(2, '0');
+
+/// Ngày chung của cả app: "05/12", thêm năm khi khác năm nay ("05/12/2025"). Không dùng "05-12" (dễ đọc thành tháng 5).
+String dayMonth(DateTime t) => '${_p2(t.day)}/${_p2(t.month)}${t.year != DateTime.now().year ? '/${t.year}' : ''}';
+
+/// Ngày giờ chung của cả app: "05/12 17:30" (khác năm: "05/12/2025 17:30").
+String fmtWhen(DateTime t) => '${dayMonth(t)} ${hhmm(t)}';
 
 String dayLabel(DateTime t) {
   final now = DateTime.now();
@@ -257,7 +269,7 @@ String dayLabel(DateTime t) {
   final today = DateTime(now.year, now.month, now.day);
   if (d == today) return 'Hôm nay';
   if (d == today.subtract(const Duration(days: 1))) return 'Hôm qua';
-  return '${t.day}/${t.month}/${t.year}';
+  return dayMonth(t);
 }
 
 /// Bỏ dấu tiếng Việt, chữ thường: để tìm "huy" ra "Nguyễn Quốc Huy".
@@ -304,4 +316,47 @@ class AiTag extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Dải cuộn ngang (thanh tab) có bóng mờ ở mép còn nội dung, để biết là kéo ngang được.
+class HScrollFade extends StatefulWidget {
+  const HScrollFade({super.key, required this.child});
+  final Widget child;
+  @override
+  State<HScrollFade> createState() => _HScrollFadeState();
+}
+
+class _HScrollFadeState extends State<HScrollFade> {
+  bool _l = false, _r = false;
+
+  bool _on(ScrollMetrics m) {
+    final l = m.pixels > 1, r = m.pixels < m.maxScrollExtent - 1;
+    if (l != _l || r != _r) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() {
+            _l = l;
+            _r = r;
+          });
+        }
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<ScrollMetricsNotification>(
+    onNotification: (x) => _on(x.metrics),
+    child: NotificationListener<ScrollNotification>(
+      onNotification: (x) => _on(x.metrics),
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (r) {
+          final f = r.width > 0 ? (32 / r.width).clamp(0.0, .5) : 0.0;
+          return LinearGradient(colors: [_l ? Colors.transparent : Colors.black, Colors.black, Colors.black, _r ? Colors.transparent : Colors.black], stops: [0, f, 1 - f, 1]).createShader(r);
+        },
+        child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: widget.child),
+      ),
+    ),
+  );
 }

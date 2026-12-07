@@ -14,7 +14,18 @@ const prio = {'low': ('Thấp', Color(0xFF64748B)), 'normal': ('Bình thường'
 const statusLabel = {'todo': 'Cần làm', 'doing': 'Đang làm', 'review': 'Chờ duyệt', 'done': 'Hoàn thành', 'cancelled': 'Đã huỷ'};
 const ratings = [('ok', 'Đạt'), ('good', 'Tốt'), ('excellent', 'Xuất sắc')];
 
-String dueText(DateTime d) => '${hhmm(d)} ${d.day}/${d.month}${d.year != DateTime.now().year ? '/${d.year}' : ''}';
+String dueText(DateTime d) => fmtWhen(d);
+
+/// Hệ số điểm theo mức duyệt (RATE của server.js: điểm nhận = điểm việc × hệ số × (1 − % trừ trễ)).
+const rateFactor = {'ok': 1.0, 'good': 1.2, 'excellent': 1.5};
+
+/// Giải thích điểm nhận khác điểm việc: "10 điểm + thưởng Xuất sắc 5"; mức Đạt: "mức Đạt".
+String scoreBreakdown(Task t) {
+  final label = ratings.where((r) => r.$1 == t.rating).firstOrNull?.$2 ?? '';
+  final bonus = (t.points * ((rateFactor[t.rating] ?? 1) - 1) * 10).round() / 10;
+  if (bonus <= 0) return 'mức $label';
+  return '${t.points} điểm + thưởng $label ${bonus == bonus.roundToDouble() ? bonus.round() : bonus}';
+}
 String _p2(int n) => n.toString().padLeft(2, '0');
 
 /// Mở chi tiết một việc (hộp .modal-card.wide như web openTask).
@@ -132,8 +143,9 @@ class _Kanban extends StatelessWidget {
     final cols = [('todo', 'Cần làm', n.mut), ('doing', 'Đang làm', n.acct), ('review', 'Chờ duyệt', mix(warnOf(context), .8, n.tx)), ('done', 'Xong (30 ngày)', n.good)];
     Widget col((String, String, Color) c) {
       final l = list.where((t) => t.status == c.$1).toList();
+      final folded = per < 4 && l.isEmpty; // màn hẹp: cột trống thu lại còn tiêu đề
       return Container(
-        constraints: const BoxConstraints(minHeight: 120),
+        constraints: BoxConstraints(minHeight: folded ? 0 : 120),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(color: n.tx.withValues(alpha: .03), border: Border.all(color: n.line), borderRadius: BorderRadius.circular(16)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -149,7 +161,7 @@ class _Kanban extends StatelessWidget {
             ]),
           ),
           for (final t in l) Padding(padding: const EdgeInsets.only(top: 8), child: TaskCard(s, t, onTap: () => openTaskModal(context, s, t.id))),
-          if (l.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(4, 16, 4, 8), child: Text('Trống', style: TextStyle(color: n.faint, fontSize: 13))),
+          if (l.isEmpty && !folded) Padding(padding: const EdgeInsets.fromLTRB(4, 16, 4, 8), child: Text('Trống', style: TextStyle(color: n.faint, fontSize: 13))),
         ]),
       );
     }
@@ -364,7 +376,7 @@ class _TaskDetailState extends State<TaskDetail> {
                 child: Text.rich(TextSpan(children: [
                   const TextSpan(text: 'Được '),
                   TextSpan(text: '+${t.score} điểm', style: const TextStyle(fontWeight: FontWeight.w700)),
-                  TextSpan(text: ' · mức ${ratings.where((r) => r.$1 == t.rating).firstOrNull?.$2 ?? ''}${(t.j['penalty'] ?? 0) != 0 ? ' · trừ ${t.j['penalty']}% vì nộp trễ ${t.lateDays} ngày' : ''}'),
+                  TextSpan(text: ' · ${scoreBreakdown(t)}${(t.j['penalty'] ?? 0) != 0 ? ' · trừ ${t.j['penalty']}% vì nộp trễ ${t.lateDays} ngày' : ''}'),
                 ]), style: TextStyle(color: n.tx)),
               ),
             ]),
@@ -449,7 +461,7 @@ class _TaskDetailState extends State<TaskDetail> {
                   child: Builder(builder: (context) {
                     final u = s.userById(c['userId'] as int);
                     final at = DateTime.fromMillisecondsSinceEpoch(c['at'] as int);
-                    final time = Text('${hhmm(at)} ${_p2(at.day)}-${_p2(at.month)}', style: TextStyle(fontSize: 11, color: n.faint));
+                    final time = Text(fmtWhen(at), style: TextStyle(fontSize: 11, color: n.faint));
                     if (c['kind'] == 'event') {
                       return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Container(width: 8, height: 8, margin: const EdgeInsets.fromLTRB(9, 5, 9, 5), decoration: BoxDecoration(color: n.line, shape: BoxShape.circle)),
@@ -603,7 +615,7 @@ class _TaskFormState extends State<TaskForm> {
       icon: widget.task == null ? 'check' : 'edit',
       children: [
         const SizedBox(height: 14),
-        Fl('Tên công việc', TextField(controller: _title, autofocus: true, maxLength: 160, style: flText, decoration: flInput(context, hint: 'Ví dụ: Gửi báo giá cho khách Sao Mai').copyWith(counterText: ''))),
+        Fl('Tên công việc', TextField(controller: _title, autofocus: autoKeyboard, maxLength: 160, style: flText, decoration: flInput(context, hint: 'Ví dụ: Gửi báo giá cho khách Sao Mai').copyWith(counterText: ''))),
         const SizedBox(height: 12),
         Fl('Mô tả', TextField(controller: _desc, minLines: 3, maxLines: 8, maxLength: 4000, style: flText, decoration: flInput(context).copyWith(counterText: ''))),
         const SizedBox(height: 12),
@@ -823,7 +835,7 @@ class _PointsState extends State<_Points> {
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(x['reason'] as String? ?? '', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: n.tx)),
-                        Text('${k.$2} · ${at.day}/${at.month}/${at.year}', style: TextStyle(fontSize: 13, color: n.mut)),
+                        Text('${k.$2} · ${dayMonth(at)}', style: TextStyle(fontSize: 13, color: n.mut)),
                       ]),
                     ),
                     Text('${neg ? '' : '+'}${x['delta']}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: neg ? n.bad : n.good)),

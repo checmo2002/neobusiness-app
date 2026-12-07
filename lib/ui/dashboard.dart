@@ -179,7 +179,8 @@ class _DashboardPageState extends State<DashboardPage> {
       KpiTile('Doanh số ký $year', vndShort(d['signedValue'] as num), sub: '${d['signedCount']} hợp đồng'),
       KpiTile('Còn phải thu', vndShort(d['receivable'] as num), sub: 'từ hợp đồng đã ký'),
     ];
-    final kcols = vw <= 760 ? 2 : (vw > 1200 ? (mOn ? 6 : 4) : (mOn ? 3 : 2));
+    // ít thẻ hơn số cột thì thẻ giãn hết hàng (không để trống nửa phải)
+    final kcols = math.min(kpis.length, vw <= 760 ? 2 : (vw > 1200 ? 6 : 3));
 
     Widget empty(String t) => Text(t, style: TextStyle(color: n.mut));
     final plans = (d['plans'] as List).cast<Map>();
@@ -194,6 +195,7 @@ class _DashboardPageState extends State<DashboardPage> {
             BarChart(
               labels: ml,
               tipLabel: tip,
+              empty: 'Chưa có khoản thu chi nào.',
               series: [
                 ('Thu', c1, [for (final c in cash) c['in'] as num]),
                 ('Chi', c2, [for (final c in cash) c['out'] as num]),
@@ -215,7 +217,7 @@ class _DashboardPageState extends State<DashboardPage> {
           ),
           2,
         ),
-      (_p('Doanh số hợp đồng ký theo tháng', BarChart(labels: ml, tipLabel: tip, height: 180, series: [('Doanh số ký', c1, (d['sales'] as List).cast<num>())])), 2),
+      (_p('Doanh số hợp đồng ký theo tháng', BarChart(labels: ml, tipLabel: tip, height: 180, empty: 'Chưa có hợp đồng', series: [('Doanh số ký', c1, (d['sales'] as List).cast<num>())])), 2),
       if (mOn) ...[
         (
           _p(
@@ -651,10 +653,7 @@ class _DashboardPageState extends State<DashboardPage> {
     ];
   }
 
-  static String _date(int ms) {
-    final t = DateTime.fromMillisecondsSinceEpoch(ms);
-    return '${t.day}/${t.month}/${t.year}';
-  }
+  static String _date(int ms) => dayMonth(DateTime.fromMillisecondsSinceEpoch(ms));
 }
 
 /// Xem trước tệp nhập: số dòng, tổng thu / chi, dòng bị bỏ qua; bấm Lưu mới ghi.
@@ -828,15 +827,24 @@ class HBars extends StatelessWidget {
 /// Biểu đồ cột theo tháng như barChart() của web: SVG khung 640×[height] co giãn theo bề rộng (chữ co theo),
 /// lưới mờ, cột bo đầu 4; chạm / rê từng tháng để xem số.
 class BarChart extends StatelessWidget {
-  const BarChart({super.key, required this.labels, required this.series, this.height = 220, required this.tipLabel});
+  const BarChart({super.key, required this.labels, required this.series, this.height = 220, required this.tipLabel, this.empty});
   final List<String> labels;
   final List<(String, Color, List<num>)> series;
   final double height;
   final String Function(int) tipLabel;
 
+  /// Chữ thay cho biểu đồ khi mọi cột đều 0 (null: vẫn vẽ trục).
+  final String? empty;
+
   @override
   Widget build(BuildContext context) {
     final n = context.neo;
+    if (empty != null && series.every((x) => x.$3.every((v) => v == 0))) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 11),
+        child: Text(empty!, style: TextStyle(color: n.mut)),
+      );
+    }
     final g = _BarPainter(labels, series, n.tx.withValues(alpha: .08), n.tx.withValues(alpha: .25), n.faint);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -925,12 +933,12 @@ class _BarPainter extends CustomPainter {
   final Color grid, base, text;
   static const vw = 640.0, l = 52.0, r = 8.0, tp = 10.0, bt = 24.0;
 
-  /// Bước lưới "đẹp" (1, 2, 2.5, 5, 10 × 10^k) và đỉnh trục, giống web.
+  /// Bước lưới "đẹp" (1, 2, 2.5, 5, 10 × 10^k) và đỉnh trục; chỉ số nguyên (không có 0,25 / 0,5).
   static (double, double) scale(num maxV) {
     final max = math.max(1.0, maxV.toDouble());
     final raw = max / 4;
     final p = math.pow(10, (math.log(raw) / math.ln10).floor()).toDouble();
-    final step = [1, 2, 2.5, 5, 10].map((k) => k * p).firstWhere((v) => v >= raw, orElse: () => 10 * p);
+    final step = [1, 2, 2.5, 5, 10].map((k) => k * p).firstWhere((v) => v >= raw && v == v.roundToDouble(), orElse: () => 10 * p);
     return (step, step * (max / step).ceil());
   }
 

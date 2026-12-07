@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../store.dart';
 import '../theme.dart';
-import 'common.dart' show Ib;
+import 'common.dart' show HScrollFade, Ib;
 import 'icons.dart';
 
 /// color-mix(in srgb, a p, b) của CSS.
@@ -272,8 +272,7 @@ class AttTabs<T> extends StatelessWidget {
       width: double.infinity,
       padding: phone ? const EdgeInsets.fromLTRB(10, 6, 10, 0) : const EdgeInsets.fromLTRB(24, 10, 24, 0),
       decoration: BoxDecoration(border: Border(bottom: BorderSide(color: n.line))),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      child: HScrollFade(
         child: Row(children: [
           for (final it in items) ...[
             if (it != items.first) const SizedBox(width: 4),

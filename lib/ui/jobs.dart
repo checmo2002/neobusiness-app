@@ -41,17 +41,11 @@ Widget hrIcon(Object? i, double size, Color color) => switch (i) {
   _ => const SizedBox.shrink(),
 };
 
-/// Ngày kiểu vi-VN: 5/12/2026.
-String hrDate(int ms) {
-  final t = DateTime.fromMillisecondsSinceEpoch(ms);
-  return '${t.day}/${t.month}/${t.year}';
-}
+/// Ngày theo định dạng chung (fmtDay): 05/12.
+String hrDate(int ms) => dayMonth(DateTime.fromMillisecondsSinceEpoch(ms));
 
-/// Giờ + ngày kiểu vi-VN (toLocaleString('vi-VN'): 09:40:21 5/12/2026).
-String hrWhen(int ms) {
-  final t = DateTime.fromMillisecondsSinceEpoch(ms);
-  return '${hhmm(t)}:${_p2(t.second)} ${hrDate(ms)}';
-}
+/// Ngày giờ theo định dạng chung (fmtWhen): 05/12 09:40.
+String hrWhen(int ms) => fmtWhen(DateTime.fromMillisecondsSinceEpoch(ms));
 
 /// yyyy-mm-dd -> dd/mm/yyyy (như dmy() của web).
 String dmy(String? d) => d == null || d.isEmpty ? '' : d.split('-').reversed.join('/');
@@ -255,8 +249,7 @@ class HrTabs extends StatelessWidget {
       width: double.infinity,
       padding: phone ? const EdgeInsets.fromLTRB(10, 6, 10, 0) : const EdgeInsets.fromLTRB(24, 10, 24, 0),
       decoration: BoxDecoration(border: Border(bottom: BorderSide(color: n.line))),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      child: HScrollFade(
         child: Row(
           children: [
             for (final t in tabs) ...[
